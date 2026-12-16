@@ -1,0 +1,9 @@
+[project]
+name = "quick-bench"
+version = "0.1.0"
+description = "Standalone text-task benchmark for OpenAI-compatible chat endpoints"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false

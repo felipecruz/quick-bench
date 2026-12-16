@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "fast": true,
+  "repeat": 1,
+  "parallel_targets": 2,
+  "defaults": {
+    "max_tokens": 512,
+    "timeout": 120,
+    "concurrency": 2
+  },
+  "targets": [
+    {
+      "name": "openrouter-model-a",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "api_key_env": "OPENROUTER_API_KEY",
+      "reasoning_effort": "low"
+    },
+    {
+      "name": "local-model-b",
+      "base_url": "http://127.0.0.1:8765/v1",
+      "model": "replace-with-local-model-id",
+      "api_key_env": "LOCAL_API_KEY",
+      "concurrency": 1
+    }
+  ]
+}

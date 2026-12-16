@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "fast": true,
+  "repeat": 1,
+  "tasks": [
+    "multilingual_cycle",
+    "queue_transform",
+    "ledger_updates",
+    "evidence_selection",
+    "calendar_constraints",
+    "string_transformation"
+  ],
+  "parallel_targets": 2,
+  "defaults": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "max_tokens": 2048,
+    "timeout": 180,
+    "concurrency": 1
+  },
+  "targets": [
+    {"name": "gpt-6.3-astra", "model": "openai/gpt-6.3-astra"},
+    {"name": "qwen4-35b-a3b", "model": "qwen/qwen4-35b-a3b"},
+    {"name": "gemini-neon-latest", "model": "~google/gemini-neon-latest"},
+    {"name": "kimi-pro-latest", "model": "~moonshotai/kimi-pro-latest"},
+    {"name": "qwen4-max", "model": "qwen/qwen4-max"},
+    {"name": "inkling-2-mini", "model": "thinkingmachines/inkling-2-mini"},
+    {"name": "pixtral-large-2502", "model": "mistralai/pixtral-large-2502"}
+  ]
+}

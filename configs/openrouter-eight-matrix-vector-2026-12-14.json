@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "fast": false,
+  "repeat": 1,
+  "tasks": [
+    "matrix_vector_multiplication"
+  ],
+  "parallel_targets": 4,
+  "defaults": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "max_tokens": 2048,
+    "timeout": 180,
+    "concurrency": 1
+  },
+  "targets": [
+    {
+      "name": "gpt-6.3-astra",
+      "model": "openai/gpt-6.3-astra"
+    },
+    {
+      "name": "qwen4-35b-a3b",
+      "model": "qwen/qwen4-35b-a3b",
+      "reasoning_effort": "low",
+      "max_tokens": 8192
+    },
+    {
+      "name": "gemini-neon-latest",
+      "model": "~google/gemini-neon-latest",
+      "max_tokens": 8192,
+      "reasoning_effort": "low"
+    },
+    {
+      "name": "kimi-pro-latest",
+      "model": "~moonshotai/kimi-pro-latest"
+    },
+    {
+      "name": "qwen4-max",
+      "model": "qwen/qwen4-max",
+      "reasoning_effort": "low"
+    },
+    {
+      "name": "inkling-2-mini",
+      "model": "thinkingmachines/inkling-2-mini",
+      "max_tokens": 8192,
+      "reasoning_effort": "low"
+    },
+    {
+      "name": "pixtral-large-2502",
+      "model": "mistralai/pixtral-large-2502"
+    },
+    {
+      "name": "deepseek-v4.1-flash-1214",
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "reasoning_effort": "low"
+    }
+  ]
+}
