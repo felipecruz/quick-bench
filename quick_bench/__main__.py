@@ -12,13 +12,23 @@ import uuid
 
 from .client import resolve_target
 from .runner import run_target
+from . import cognition, workflows
+from .metrics import describe
 from .tasks import DESCRIPTIONS, TASK_NAMES
 from .site import render_page
+from .identity import identity, metadata
+from .simple import render_simple
 
 
 def selected_tasks(value) -> list[str]:
     if value is None or value == "all":
         return list(TASK_NAMES)
+    if value == "cognition":
+        return list(cognition.TASK_NAMES)
+    if value == "workflows":
+        return list(workflows.TASK_NAMES)
+    if value == "foundations":
+        return [t for t in TASK_NAMES if t not in cognition.TASK_NAMES + workflows.TASK_NAMES]
     names = value.split(",") if isinstance(value, str) else value
     if not isinstance(names, list) or not names or any(name not in TASK_NAMES for name in names):
         raise ValueError(f"Choose tasks from: {', '.join(TASK_NAMES)}")
@@ -61,11 +71,14 @@ def consolidate(paths: list[Path]) -> dict:
         if data.get("tasks_sha256"):
             hashes.add(data["tasks_sha256"])
         runs.append({"source": str(path), "status": data.get("status", "unknown"),
+                     "seed": data.get("seed"), "robustness": data.get("robustness"),
                      "fast": data.get("fast"), "repeat": data.get("repeat"),
                      "tasks_sha256": data.get("tasks_sha256"),
                      "target_count": len(data["results"])})
         for item in data["results"]:
             copied = dict(item)
+            target = item.get("target") or {}
+            copied["target"] = {**target, **metadata(target)}
             copied["source_run"] = str(path)
             results.append(copied)
     return {"schema_version": 1, "benchmark_version": "0.1.0",
@@ -112,9 +125,14 @@ def display(data: dict, path: Path | None = None) -> None:
                 continue
             value = _status(score["passed"], score["attempted"], score["format_passed"])
             print(f"  {task.replace('_', ' ').title():<24} {value:<19} errors {score['errors']}")
+        for level, counts in summary.get("difficulty", {}).items():
+            print(f"  Difficulty · {level:<10} {counts['passed']}/{counts['evaluated']} evaluated"
+                  f"  errors {counts['errors']}")
         print(f"  Exact tasks: {summary['exact_passed']}/{summary['exact_attempted']}  ·  "
               f"calls {summary['calls']}  ·  reported tokens {summary['reported_tokens']:,}  ·  "
               f"{result['wall_seconds']:.1f}s")
+        if summary.get("metrics"):
+            print("  " + describe(summary["metrics"]))
         if not summary["calls_without_cost"]:
             print(f"  Provider-reported cost: ${summary['reported_cost_usd']:.6f}")
         if summary["calls_without_usage"]:
@@ -122,7 +140,8 @@ def display(data: dict, path: Path | None = None) -> None:
     if path:
         print(f"\nSaved JSON: {path}")
         print(f"Static page: {path.with_suffix('.html')}")
-    print("Multilingual language order and meaning require human review.")
+    if "multilingual_cycle" in data.get("tasks", []):
+        print("Multilingual language order and meaning require human review.")
 
 
 def matrix_config(path: Path) -> dict:
@@ -139,24 +158,28 @@ def matrix_config(path: Path) -> dict:
     return data
 
 
+def protocol_hash():
+    digest = hashlib.sha256()
+    for module in ("tasks.py", "hard_tasks.py", "workflows.py", "cognition.py", "metrics.py"):
+        digest.update(Path(__file__).with_name(module).read_bytes())
+    return digest.hexdigest()
+
+
 def run_matrix(targets, tasks, fast, repeat, parallel_targets, progress,
-               on_checkpoint=None, initial_results=None, resumed_from=None):
+               on_checkpoint=None, initial_results=None, resumed_from=None, seed=0, robustness=False):
     if type(repeat) is not int or not 1 <= repeat <= 100:
         raise ValueError("repeat must be 1..100")
     if type(parallel_targets) is not int or not 1 <= parallel_targets <= 16:
         raise ValueError("parallel_targets must be 1..16")
-    results = initial_results or [{"target": {"name": target.name, "base_url": target.base_url,
-                           "model": target.model, "max_tokens": target.max_tokens,
-                           "timeout": target.timeout, "concurrency": target.concurrency,
-                           "request_options": target.request_options},
+    results = initial_results or [{"target": target.public(),
                 "status": "pending", "summary": None, "cases": []} for target in targets]
-    source = Path(__file__).with_name("tasks.py")
+    digest = protocol_hash()
     lock = threading.Lock()
     def state(status="running"):
         return {"schema_version": 1, "benchmark_version": "0.1.0",
-                "tasks_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+                "tasks_sha256": digest, "seed": seed, "robustness": robustness,
                 "status": status, "fast": fast, "repeat": repeat, "tasks": tasks,
-                "expected_calls": len(targets) * len(tasks) * (1 if fast else 12) * repeat,
+                "expected_calls": len(targets) * len(tasks) * (1 if fast else 12) * repeat * (2 if robustness else 1),
                 "completed_calls": sum(len(item.get("cases", [])) for item in results),
                 "results": results, "resumed_from": resumed_from}
     if on_checkpoint:
@@ -170,7 +193,8 @@ def run_matrix(targets, tasks, fast, repeat, parallel_targets, progress,
         try:
             return run_target(target, tasks, fast, repeat, progress,
                               lambda partial: update(index, partial),
-                              previous=results[index] if initial_results else None)
+                              previous=results[index] if initial_results else None,
+                              seed=seed, robustness=robustness)
         except Exception as exc:
             with lock:
                 previous = dict(results[index])
@@ -195,6 +219,9 @@ def main(argv=None) -> int:
     one.add_argument("--model", help="Auto-discovered when the endpoint exposes exactly one model")
     one.add_argument("--key", help="API key; prefer --key-env to keep it out of shell history")
     one.add_argument("--key-env", help="Environment variable containing the API key")
+    one.add_argument("--deployment", choices=["local", "remote"])
+    one.add_argument("--display-name")
+    one.add_argument("--quantization", help="Recorded weight format, e.g. Q4_K_M or BF16")
     one.add_argument("--name", help="Label in the result")
     one.add_argument("--max-tokens", type=int, default=512)
     one.add_argument("--timeout", type=int, default=120)
@@ -211,7 +238,9 @@ def main(argv=None) -> int:
         profile.add_argument("--fast", action="store_true", help="One case per task")
         profile.add_argument("--full", action="store_true", help="Twelve cases per task")
         cmd.add_argument("--repeat", type=int, help="Repeat the selected cases X times")
-        cmd.add_argument("--tasks", help="Comma-separated task names or all")
+        cmd.add_argument("--seed", type=int, default=0, help="Cognition case seed")
+        cmd.add_argument("--robustness", action="store_true", help="Pair every prompt with a distractor variant")
+        cmd.add_argument("--tasks", help="Comma-separated names or all, foundations, workflows, cognition")
         cmd.add_argument("--output", help="JSON result path; defaults to a unique file in results/")
         cmd.add_argument("--json", action="store_true", help="Print only machine-readable JSON")
     report = sub.add_parser("report", help="Display a saved JSON result")
@@ -219,6 +248,8 @@ def main(argv=None) -> int:
     site = sub.add_parser("site", help="Build a self-contained HTML page from saved JSON")
     site.add_argument("input", type=Path)
     site.add_argument("--output", type=Path)
+    public = sub.add_parser("publish", help="Build a sanitized GitHub Pages snapshot locally")
+    public.add_argument("inputs", nargs="*", type=Path, help="Run JSON files, default results/*.json")
     combined = sub.add_parser("consolidate", help="Combine saved runs into one JSON and static page")
     combined.add_argument("inputs", nargs="*", type=Path, help="Run JSON files; defaults to results/*.json")
     combined.add_argument("--output", type=Path, default=Path("results/benchmark.json"))
@@ -237,13 +268,22 @@ def main(argv=None) -> int:
             output.write_text(render_page(json.loads(args.input.read_text())))
             print(output)
             return 0
+        if args.command == "publish":
+            from .public import publish
+            paths = args.inputs or sorted(p for p in Path("results").glob("*.json")
+                                          if p.name != "benchmark.json" and not p.name.endswith(".local.json"))
+            publish(consolidate(paths)["results"])
+            return 0
         if args.command == "consolidate":
             output = args.output.resolve()
             inputs = args.inputs or sorted(Path("results").glob("*.json"))
-            inputs = [path for path in inputs if path.resolve() != output]
+            inputs = [path for path in inputs if path.resolve() != output and not path.name.endswith(".local.json")]
             data = consolidate(inputs)
             output.parent.mkdir(parents=True, exist_ok=True)
             checkpoint(data, output)
+            simple = output.with_name(output.stem + "_simple.html")
+            simple.write_text(render_simple(data, output.with_suffix(".html").name))
+            print(f"Leaderboard: {simple}")
             print(f"Combined {len(data['sources'])} runs and {len(data['results'])} target results")
             print(f"Saved JSON: {output}\nStatic page: {output.with_suffix('.html')}")
             if data["mixed_protocols"]:
@@ -251,7 +291,8 @@ def main(argv=None) -> int:
             return 0
         if args.command == "run":
             target = resolve_target({"name": args.name or args.model or "model",
-                                     "base_url": args.base_url, "model": args.model,
+                                     "deployment": args.deployment, "display_name": args.display_name,
+                                     "quantization": args.quantization, "base_url": args.base_url, "model": args.model,
                                      "api_key": args.key, "api_key_env": args.key_env,
                                      "max_tokens": args.max_tokens, "timeout": args.timeout,
                                      "concurrency": args.concurrency,
@@ -269,8 +310,8 @@ def main(argv=None) -> int:
                     raise ValueError("repeat must be 1..100")
                 planned = {"targets": [item.get("name") or item.get("model") for item in config["targets"]],
                            "tasks": tasks, "profile": "fast" if fast else "full", "repeat": repeat,
-                           "calls_per_target": len(tasks) * (1 if fast else 12) * repeat,
-                           "total_calls": len(config["targets"]) * len(tasks) * (1 if fast else 12) * repeat}
+                           "calls_per_target": len(tasks) * (1 if fast else 12) * repeat * (2 if args.robustness else 1),
+                           "total_calls": len(config["targets"]) * len(tasks) * (1 if fast else 12) * repeat * (2 if args.robustness else 1)}
                 if args.json:
                     print(json.dumps(planned))
                 else:
@@ -283,14 +324,17 @@ def main(argv=None) -> int:
         initial_results = None
         resumed_from = None
         if args.command == "matrix" and args.resume_from:
+            from .client import discover_target
             prior = json.loads(args.resume_from.read_text())
-            source_hash = hashlib.sha256(Path(__file__).with_name("tasks.py").read_bytes()).hexdigest()
+            targets = [discover_target(target) for target in targets]
+            source_hash = protocol_hash()
             if (prior.get("tasks_sha256") != source_hash or prior.get("tasks") != tasks
+                    or prior.get("seed", 0) != args.seed or prior.get("robustness", False) != args.robustness
                     or prior.get("fast") != fast or prior.get("repeat") != repeat
                     or len(prior.get("results", [])) != len(targets)
-                    or any(item["target"].get("model") != target.model
+                    or any(identity(item["target"]) != identity(target.public())
                            for item, target in zip(prior["results"], targets))):
-                raise ValueError("Resume source does not match the current tasks, profile, cases, or models")
+                raise ValueError("Resume source does not match the current tasks, profile, cases, models, deployments, or quantization")
             initial_results = prior["results"]
             resumed_from = str(args.resume_from)
         progress = None if args.json else lambda line: print(line, file=sys.stderr, flush=True)
@@ -300,7 +344,7 @@ def main(argv=None) -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
         try:
             result = run_matrix(targets, tasks, fast, repeat, parallel, progress,
-                                lambda state: checkpoint(state, path), initial_results, resumed_from)
+                                lambda state: checkpoint(state, path), initial_results, resumed_from, args.seed, args.robustness)
         except KeyboardInterrupt:
             if path.exists():
                 partial = json.loads(path.read_text())

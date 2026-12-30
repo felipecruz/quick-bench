@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Quick Bench · Model leaderboard</title>
+<style>
+:root{--bg:#faf8f3;--ink:#252722;--muted:#64665e;--edge:#deddd4;--paper:#fffefa;--green:#22664e;--fill:#3a8569;--orange:#be5129}
+@media(prefers-color-scheme:dark){:root{--bg:#191a18;--ink:#f4f1e9;--muted:#bcbdb3;--edge:#393c37;--paper:#20221f;--green:#97d7b1;--fill:#76bd98;--orange:#fa9368}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,nav{max-width:950px;margin:auto;padding:0 24px}
+header{border-bottom:1px solid var(--edge)}
+nav,.tools,.group,.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{min-height:60px;font-size:14px}
+.brand{font:bold 23px Georgia,serif;letter-spacing:-1px;margin-right:auto;gap:8px}
+.brand:before{content:"";width:12px;height:12px;background:var(--orange);border-radius:50%}
+a{color:inherit;text-underline-offset:4px;text-decoration-color:var(--edge)}
+a:hover,summary:hover{color:var(--green)}
+h1{font:normal clamp(30px,5vw,41px)/1.1 Georgia,serif;letter-spacing:-1.3px;margin:32px 0 8px}
+p{color:var(--muted);margin:0 0 20px}
+.tools{justify-content:space-between;margin-bottom:12px}
+.group{gap:7px;flex:1}
+button,select{font:inherit;font-size:14px;color:inherit;border:1px solid var(--edge);background:var(--paper);border-radius:8px;padding:8px 11px;cursor:pointer;max-width:100%}
+select{flex:1;max-width:285px;text-overflow:ellipsis}
+button[aria-pressed=true],button:hover{background:var(--ink);color:var(--bg)}
+#board{border:1px solid var(--edge);background:var(--paper);border-radius:13px}
+.row{display:grid;grid-template-columns:26px minmax(0,1.35fr) minmax(0,1fr) 100px 65px;align-items:center;gap:16px;padding:11px 20px;text-align:right;font-size:14px}
+.row+.row{border-top:1px solid var(--edge)}
+.row>*{overflow-wrap:anywhere}
+.row>:nth-child(2),.pair>:first-child{text-align:left}
+.row>:first-child,small,.head,details,footer{color:var(--muted)}
+.row strong{font-weight:600}
+.mobile{display:none}small{font-size:12px;margin-left:9px}
+.head{font-size:12px;font-weight:600}
+.score{display:flex;align-items:center;gap:12px;justify-content:flex-end}
+.score b{width:63px;color:var(--green)}
+.track{flex:1;background:var(--edge);height:6px;border-radius:4px}
+.track i{display:block;background:var(--fill);height:100%;border-radius:4px}
+.pair{grid-template-columns:1.4fr 1fr 1fr}
+.pair>:nth-child(2){text-align:right}
+.pair:not(.head)>:first-child{color:var(--ink)}
+.win{color:var(--green);font-weight:bold}
+details,footer{font-size:13px;margin:17px 0 28px}
+summary{cursor:pointer;width:fit-content}
+details p{max-width:75ch;margin:10px 0}
+[hidden]{display:none}
+@media(max-width:720px){
+.row{grid-template-columns:20px minmax(0,1fr) 80px 75px 45px;gap:8px;padding:10px}
+.track{display:none}small{display:block;margin:2px 0 0}
+.pair{grid-template-columns:1.25fr 1fr 1fr}
+.group{flex-basis:100%}select{max-width:100%;width:0}
+}
+@media(max-width:510px){
+nav,main{padding:0 14px}nav{font-size:13px;gap:10px}
+.row{grid-template-columns:18px minmax(0,1fr) 58px 60px;font-size:13px;gap:6px;padding:10px 7px}
+.row:not(.pair)>:last-child{display:none}.mobile{display:inline}
+.pair{grid-template-columns:1.2fr 1fr 1fr}
+.head{font-size:11px}
+h1{margin-top:22px}
+}
+</style>
+</head>
+<body>
+<header><nav><span class="brand">Quick Bench</span>
+<a href="https://github.com/felipecruz/quick-bench/blob/main/TASKS.md">Tasks</a>
+<a href="https://github.com/felipecruz/quick-bench">GitHub ↗</a></nav></header>
+<main>
+<h1>Model leaderboard</h1>
+<p id="note" aria-live="polite"></p>
+<div class="tools">
+<div id="filters" class="group">
+<select id="task" aria-label="Task"><option value="-1">All tasks</option></select>
+<select id="location" aria-label="Deployment"><option value="">All models</option><option value="local">Local</option><option value="remote">Remote</option></select>
+</div>
+<div class="group" id="choices" hidden>
+<select id="left" aria-label="First model"></select><select id="right" aria-label="Second model"></select>
+</div>
+<button id="compare" aria-pressed="false">Compare models</button>
+</div>
+<div id="board" role="table" aria-label="Benchmark scores"></div>
+<details><summary>How scoring works</summary>
+<p>Accuracy is correct answers divided by attempts. Errors and truncated replies count as misses. The multilingual format check is excluded. The private report’s evaluated-only ranking can differ.</p>
+<p>For each model and task we use the run with the most attempts, preferring fewer errors, then completed runs. Coverage and prompt versions vary. Compare models on shared tasks and check the case counts before drawing conclusions.</p>
+</details>
+<noscript>Enable JavaScript to view the leaderboard.</noscript>
+</main>
+<script>
+const data=PUBLIC_SCORES;
+const get=id=>document.getElementById(id);
+const board=get('board'),task=get('task'),place=get('location'),left=get('left'),right=get('right'),toggle=get('compare');
+const title=s=>s.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
+const pct=n=>(100*n).toFixed(1)+'%';
+const detail=m=>(m.deployment==='local'?'Local':'Remote')+(m.quant==='unknown'?'':' · '+m.quant);
+const label=m=>m.name+' · '+detail(m);
+let comparing=false;
+function aggregate(m,index=-1){
+ const scores=m.scores.filter((s,i)=>s&&(index<0||index===i));
+ const [correct,total]=scores.reduce(([c,t],[p,n])=>[c+p,t+n],[0,0]);
+ return {m,correct,total,rate:total?correct/total:0,count:scores.length};
+}
+function row(values,head=false){
+ const el=document.createElement('div');
+ el.className='row'+(head?' head':'')+(comparing?' pair':'');
+ el.setAttribute('role','row');
+ for(const value of values){
+  const cell=document.createElement('div');
+  cell.setAttribute('role',head?'columnheader':'cell');
+  cell.innerHTML=value;
+  el.append(cell);
+ }
+ board.append(el);
+}
+function ranking(){
+ const i=Number(task.value);
+ const entries=data.models.filter(m=>!place.value||m.deployment===place.value)
+  .map(m=>aggregate(m,i)).filter(x=>x.total)
+  .sort((a,b)=>b.rate-a.rate||b.total-a.total);
+ get('note').textContent=entries.length+' models · '+(i<0?data.tasks.length+' tasks':title(data.tasks[i]))+' · Coverage varies. Errors count as misses.';
+ row(['#','Model','Accuracy','Correct','Tasks'],true);
+ let rank=0;
+ entries.forEach(({m,rate,correct,total,count},j)=>{
+  if(!j||entries[j-1].rate!==rate)rank=j+1;
+  row([rank,'<strong>'+m.name+'</strong><small>'+detail(m)+(i<0?'<span class="mobile"> · '+count+' tasks</span>':'')+'</small>',
+   '<div class="score"><span class="track"><i style="width:'+rate*100+'%"></i></span><b>'+pct(rate)+'</b></div>',
+   correct+'/'+total,count]);
+ });
+ if(!entries.length)get('note').textContent='No scores for this selection. Try another task or deployment.';
+ return entries;
+}
+function comparison(){
+ const a=data.models[left.value],b=data.models[right.value];
+ const shared=data.tasks.map((t,i)=>i).filter(i=>a.scores[i]&&b.scores[i]);
+ get('note').textContent=shared.length+' shared tasks · Correct answers / attempts. Green marks higher accuracy.';
+ row(['Task',a.name+'<small>'+detail(a)+'</small>',b.name+'<small>'+detail(b)+'</small>'],true);
+ for(const i of shared){
+  const x=a.scores[i],y=b.scores[i];
+  const cell=(s,o)=>'<span class="'+(s[0]*o[1]>o[0]*s[1]?'win':'')+'">'+s[0]+'/'+s[1]+'</span>';
+  row([title(data.tasks[i]),cell(x,y),cell(y,x)]);
+ }
+ if(!shared.length)get('note').textContent='These models have no shared tasks. Choose a different pair.';
+}
+function draw(){
+ board.replaceChildren();
+ if(comparing)comparison();else ranking();
+}
+data.tasks.forEach((t,i)=>task.add(new Option(title(t),i)));
+for(const select of [left,right])data.models.forEach((m,i)=>select.add(new Option(label(m),i)));
+for(const select of [task,place,left,right])select.onchange=()=>{
+ if(comparing&&left.value===right.value){
+  const other=select===left?right:left;
+  other.selectedIndex=(select.selectedIndex+1)%data.models.length;
+ }
+ draw();
+};
+toggle.hidden=data.models.length<2;
+toggle.onclick=()=>{
+ comparing=!comparing;
+ toggle.setAttribute('aria-pressed',String(comparing));
+ document.querySelector('h1').textContent=comparing?'Model comparison':'Model leaderboard';
+ toggle.textContent=comparing?'Back to ranking':'Compare models';
+ get('filters').hidden=comparing;
+ get('choices').hidden=!comparing;
+ draw();
+};
+const initial=ranking();
+left.value=data.models.indexOf(initial[0].m);
+if(initial.length>1)right.value=data.models.indexOf(initial[1].m);
+</script>
+</body></html>

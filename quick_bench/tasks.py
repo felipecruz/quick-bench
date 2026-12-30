@@ -5,7 +5,7 @@ import random
 import re
 from typing import Any
 
-from . import hard_tasks
+from . import cognition, hard_tasks, workflows
 
 TASK_NAMES = (
     "multilingual_cycle", "queue_transform", "ledger_updates",
@@ -14,7 +14,7 @@ TASK_NAMES = (
     "minimal_repair", "counterexample", "information_gathering",
     "matrix_vector_multiplication",
     "row_vector_matrix_multiplication_10x10",
-) + hard_tasks.TASK_NAMES
+) + hard_tasks.TASK_NAMES + workflows.TASK_NAMES + cognition.TASK_NAMES
 DESCRIPTIONS = {
     "multilingual_cycle": "Twelve-word Portuguese/German/English cycle (format check; language needs review)",
     "queue_transform": "Reach a target queue using front push and back pop",
@@ -31,6 +31,7 @@ DESCRIPTIONS = {
     "matrix_vector_multiplication": "Multiply a 3×3 integer matrix by a column vector",
     "row_vector_matrix_multiplication_10x10": "Multiply a 1×10 row vector by a 10×10 integer matrix",
     **hard_tasks.DESCRIPTIONS,
+    **workflows.DESCRIPTIONS, **cognition.DESCRIPTIONS,
 }
 MATRIX_CASES = (
     ([[1, 0, 0], [0, 1, 0], [0, 0, 1]], [2, -1, 4]),
@@ -75,9 +76,13 @@ LEXICON = {
 }
 
 
-def make_case(task: str, index: int) -> dict[str, Any]:
+def make_case(task: str, index: int, seed: int = 0) -> dict[str, Any]:
     if task not in TASK_NAMES or not 0 <= index < 12:
         raise ValueError("Unknown task or case index")
+    if task in cognition.TASK_NAMES:
+        return cognition.make_case(task, index, seed)
+    if task in workflows.TASK_NAMES:
+        return workflows.make_case(task, index)
     if task in hard_tasks.TASK_NAMES:
         return hard_tasks.make_case(task, index)
     if task == "multilingual_cycle":
@@ -179,6 +184,10 @@ def make_case(task: str, index: int) -> dict[str, Any]:
 
 
 def prompt(task: str, case: dict[str, Any]) -> str:
+    if task in cognition.TASK_NAMES:
+        return cognition.prompt(task, case)
+    if task in workflows.TASK_NAMES:
+        return workflows.prompt(task, case)
     if task in hard_tasks.TASK_NAMES:
         return hard_tasks.prompt(task, case)
     if task == "multilingual_cycle":
@@ -279,6 +288,10 @@ def _shortest(initial: list[int], target: list[int]) -> list[str]:
 
 
 def reference(task: str, case: dict[str, Any]) -> Any:
+    if task in cognition.TASK_NAMES:
+        return cognition.reference(task, case)
+    if task in workflows.TASK_NAMES:
+        return workflows.reference(task, case)
     if task in hard_tasks.TASK_NAMES:
         return hard_tasks.reference(task, case)
     if task == "multilingual_cycle":
@@ -379,6 +392,13 @@ def verify(task: str, case: dict[str, Any], text: str) -> dict[str, Any]:
         obj = _json_response(text)
     except (ValueError, TypeError):
         return {"status": "invalid_format", "passed": False, "expected": expected}
+    if task in workflows.TASK_NAMES + cognition.TASK_NAMES:
+        valid = isinstance(obj, dict) and obj.keys() == expected.keys()
+        if valid and task in cognition.TASK_NAMES:
+            valid = type(obj["answer"]) is type(expected["answer"])
+        passed = valid and json.dumps(obj, sort_keys=True) == json.dumps(expected, sort_keys=True)
+        return {"passed": passed, "expected": expected,
+                "status": "pass" if passed else "incorrect" if valid else "invalid_format"}
     if task in hard_tasks.TASK_NAMES:
         return hard_tasks.verify(task, case, obj)
     if task == "queue_transform":

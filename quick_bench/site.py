@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .identity import report_rows, metadata
 from .tasks import DESCRIPTIONS
 
 
@@ -41,12 +42,15 @@ def _case_card(row: dict) -> str:
     verdict = verification.get("status") or row.get("error") or "unverified"
     klass = "pass" if verdict in ("pass", "format_pass") else "fail"
     task = row.get("task", "task").replace("_", " ").title()
+    level = (row.get("case") or {}).get("difficulty")
+    if level:
+        task += f" · {level}"
     expected = verification.get("expected")
     expected_text = json.dumps(expected, ensure_ascii=False, indent=2) if expected is not None else "Not available"
     usage = row.get("usage") or {}
     token_text = usage.get("total_tokens", "unknown")
     return f'''<details class="case">
-      <summary><span class="badge {klass}">{_html(verdict)}</span> {_html(task)} · case {_html(row.get("case_id"))} · repeat {_html(row.get("repetition", 0) + 1)} <span class="muted">{_html(token_text)} tokens</span></summary>
+      <summary><span class="badge {klass}">{_html(verdict)}</span> {_html(task)} · case {_html(row.get("case_id"))} · repeat {_html(row.get("repetition", 0) + 1)} · {_html(row.get("variant","baseline"))} <span class="muted">{_html(token_text)} tokens</span></summary>
       <div class="case-grid">
         <section><h4>Prompt</h4><pre>{_html(row.get("prompt", ""))}</pre></section>
         <section><h4>Response</h4><pre>{_html(row.get("response", ""))}</pre></section>
@@ -58,10 +62,11 @@ def _case_card(row: dict) -> str:
 
 def _comparison_data(results: list[dict], tasks: list[str]) -> dict:
     """Use the same best-covered result per model and task as the ranking."""
+    results = report_rows(results)
     best: dict[tuple[str, str], tuple[tuple, dict, str]] = {}
     for index, result in enumerate(results):
         target = result.get("target") or {}
-        model = target.get("model") or target.get("name") or "unknown"
+        model = result["report_label"]
         scores = (result.get("summary") or {}).get("tasks") or {}
         for task in tasks:
             score = scores.get(task) or {}
@@ -82,7 +87,10 @@ def _comparison_data(results: list[dict], tasks: list[str]) -> dict:
         }
     return {"tasks": [{"id": task, "description": DESCRIPTIONS.get(task, ""),
                        "formatOnly": task == "multilingual_cycle"} for task in tasks],
-            "models": models}
+            "models": models,
+            "labels": {r["report_label"]: {"name": r["display"], "detail": r["detail"],
+                       "deployment": metadata(r["target"])["deployment"],
+                       "id": r["target"].get("model")} for r in results}}
 
 
 def _ranking(results: list[dict], tasks: list[str], combined: bool) -> str:
@@ -92,7 +100,7 @@ def _ranking(results: list[dict], tasks: list[str], combined: bool) -> str:
         best = {}
         for index, result in enumerate(results):
             target = result.get("target") or {}
-            model = target.get("model") or target.get("name") or "unknown"
+            model = result["report_label"]
             scores = (result.get("summary") or {}).get("tasks") or {}
             for task in exact_tasks:
                 score = scores.get(task) or {}
@@ -121,7 +129,7 @@ def _ranking(results: list[dict], tasks: list[str], combined: bool) -> str:
     else:
         for result in results:
             target = result.get("target") or {}
-            model = target.get("model") or target.get("name") or "unknown"
+            model = result["report_label"]
             summary = result.get("summary") or {}
             passed = summary.get("exact_passed", 0)
             attempted = summary.get("exact_attempted", 0)
@@ -150,7 +158,7 @@ def _ranking(results: list[dict], tasks: list[str], combined: bool) -> str:
             f'<p class="ranking-note muted">Major errors: at least two request errors or missing task coverage. Wrong answers do not trigger this filter.</p></section>')
 
 def render_page(data: dict) -> str:
-    results = data.get("results", [])
+    results = report_rows(data.get("results", []))
     tasks = data.get("tasks", [])
     expected = data.get("expected_calls") or len(results) * len(tasks) * (1 if data.get("fast") else 12) * data.get("repeat", 1)
     completed = data.get("completed_calls")
@@ -173,7 +181,7 @@ def render_page(data: dict) -> str:
         grouped = {}
         for result in results:
             target = result.get("target") or {}
-            model = target.get("model") or target.get("name") or "unknown"
+            model = result["report_label"]
             entry = grouped.setdefault(model, {"runs": 0, "passed": 0, "attempted": 0,
                                                "calls": 0, "tokens": 0, "cost": 0.0,
                                                "missing_cost": 0})
@@ -205,11 +213,19 @@ def render_page(data: dict) -> str:
         cells = "".join(f"<td>{_score(scores.get(task), task)}</td>" for task in tasks)
         source = result.get("source_run")
         source_label = f'<small title="{_html(source)}">Run: {_html(source)}</small>' if source else ""
-        rows.append(f'<tr><th scope="row">{_html(target.get("name", "model"))}<small>{_html(target.get("model") or "Pending model discovery")}</small>{source_label}</th>{cells}<td>{_html(result.get("status", "pending"))}</td></tr>')
+        rows.append(f'<tr><th scope="row">{_html(result["report_label"])}<small>{_html(target.get("model") or "Pending model discovery")}</small>{source_label}</th>{cells}<td>{_html(result.get("status", "pending"))}</td></tr>')
+        if summary.get("metrics"):
+            from .metrics import describe
+            source_label += f'<p>{_html(describe(summary["metrics"]))}</p>'
+        levels = summary.get("difficulty", {})
+        breakdown = " · ".join(f"{level.title()} {score['passed']}/{score['evaluated']}"
+                               for level, score in levels.items())
+        if breakdown:
+            source_label += f'<p>Scores by difficulty (evaluated cases) · {_html(breakdown)}</p>'
         cases = "\n".join(_case_card(case) for case in result.get("cases", []))
         if not cases:
             cases = '<p class="muted">No calls recorded yet.</p>'
-        details.append(f'<details class="model"><summary><span><h3>{_html(target.get("name", "model"))}</h3>'
+        details.append(f'<details class="model"><summary><span><h3>{_html(result["report_label"])}</h3>'
                        f'<small>{_html(target.get("model") or "Pending model discovery")} · '
                        f'{_html(result.get("status", "pending"))}</small></span></summary>'
                        f'<div class="model-body"><p class="muted">{_html(target.get("base_url", ""))}</p>'

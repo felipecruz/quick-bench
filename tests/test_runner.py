@@ -33,6 +33,34 @@ class RunnerTests(unittest.TestCase):
         self.assertIn('class="rank-row major-error"', ranking)
         self.assertIn('class="rank-row"', ranking)
 
+    def test_reset_then_truncation_is_terminal_on_resume(self):
+        from urllib.error import URLError
+        target = resolve_target({"base_url": "https://example.org/v1", "model": "mock",
+                                 "api_key": "test", "concurrency": 1})
+        with patch("quick_bench.runner.time.sleep") as sleep, patch(
+            "quick_bench.client.request.urlopen",
+            side_effect=[ConnectionResetError(), URLError(ConnectionResetError()), unittest.mock.MagicMock()]
+        ) as send, patch("quick_bench.client.json.load", return_value={
+            "choices": [{"message": {"content": "partial"}, "finish_reason": "length"}]
+        }):
+            result = run_target(target, ["ledger_updates"], True, 1)
+            resumed = run_target(target, ["ledger_updates"], True, 1, previous=result)
+        self.assertEqual(send.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(resumed["status"], "complete")
+        self.assertEqual(resumed["cases"][0]["error"], "output_truncated")
+        self.assertEqual(resumed["cases"][0]["attempts"], 3)
+
+    def test_resets_have_a_retry_limit(self):
+        target = resolve_target({"base_url": "https://example.org/v1", "model": "mock",
+                                 "api_key": "test"})
+        with patch("quick_bench.runner.time.sleep"), patch(
+            "quick_bench.runner.chat", return_value={"error": "ConnectionResetError"}
+        ) as send:
+            result = run_target(target, ["ledger_updates"], True, 1)
+        self.assertEqual(send.call_count, 4)
+        self.assertEqual(result["status"], "stopped_on_error")
+
     def test_resume_skips_successful_cases(self):
         target = resolve_target({"name": "mock", "base_url": "http://localhost:9999/v1",
                                  "model": "mock-model", "api_key": "private-test-key", "concurrency": 1})

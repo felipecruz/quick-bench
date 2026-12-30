@@ -1,7 +1,8 @@
 """Small OpenAI-compatible chat client. Credentials never enter saved results."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import os
+import re
 import time
 from typing import Any
 from urllib import error, request
@@ -18,11 +19,26 @@ class Target:
     timeout: int = 120
     concurrency: int = 2
     request_options: dict[str, Any] = field(default_factory=dict)
+    deployment: str | None = None
+    quantization: str | None = None
+    display_name: str | None = None
+
+    quantization_source: str | None = None
+
+    def public(self, model=None):
+        from .identity import metadata
+        info = vars(self).copy()
+        del info["api_key"]
+        if model:
+            info["model"] = model
+            if self.name == "model":
+                info["name"] = model
+        return {**info, **metadata(info)}
 
 
 def resolve_target(item: dict[str, Any], defaults: dict[str, Any] | None = None) -> Target:
     merged = {**(defaults or {}), **item}
-    allowed = {"name", "base_url", "model", "api_key", "api_key_env",
+    allowed = {"deployment", "display_name", "quantization", "name", "base_url", "model", "api_key", "api_key_env",
                "max_tokens", "timeout", "concurrency", "request_options", "reasoning_effort"}
     if set(merged) - allowed:
         raise ValueError(f"Unknown target fields: {sorted(set(merged) - allowed)}")
@@ -56,7 +72,13 @@ def resolve_target(item: dict[str, Any], defaults: dict[str, Any] | None = None)
         if effort not in ("low", "medium", "high") or "reasoning" in options:
             raise ValueError("reasoning_effort must be low, medium or high and cannot duplicate reasoning")
         options["reasoning"] = {"effort": effort}
-    return Target(name, url, model, key, **limits, request_options=options)
+    labels = {k: merged.get(k) for k in ("display_name", "deployment", "quantization")}
+    for k, v in labels.items():
+        if v is not None and (not isinstance(v, str) or not v.strip()):
+            raise ValueError(f"{k} must be a nonempty string")
+    if labels["deployment"] not in (None, "local", "remote"):
+        raise ValueError("deployment must be local or remote")
+    return Target(name, url, model, key, **limits, request_options=options, **labels)
 
 
 def _get_json(url: str, key: str, timeout: int) -> dict:
@@ -65,15 +87,38 @@ def _get_json(url: str, key: str, timeout: int) -> dict:
         return json.load(response)
 
 
+def discover_target(target: Target) -> Target:
+    """Read metadata once per local target, even with an explicit model ID."""
+    local = target.public()["deployment"] == "local"
+    if target.model and (not local or target.quantization):
+        return target
+    try:
+        data = _get_json(target.base_url + "/models", target.api_key,
+                         min(5, target.timeout) if target.model else target.timeout)
+    except (OSError, ValueError):
+        if target.model:
+            return target
+        raise
+    entries = data.get("data") if isinstance(data, dict) else None
+    models = [m for m in entries if isinstance(m, dict) and isinstance(m.get("id"), str)
+              and m["id"]] if isinstance(entries, list) else []
+    if not target.model:
+        if len(models) != 1:
+            preview = ", ".join(m["id"] for m in models[:5]) or "none"
+            raise ValueError(f"Endpoint exposes {len(models)} models ({preview}); pass --model or set model in config")
+        target = replace(target, model=models[0]["id"])
+    matches = [m for m in models if m["id"] == target.model]
+    if local and not target.quantization and len(matches) == 1:
+        entry = matches[0]
+        quant = entry.get("quantization") or entry.get("quant")
+        if isinstance(quant, str) and re.fullmatch(r"[a-zA-Z0-9._-]{1,48}", quant):
+            source = "launch" if entry.get("quantization_source") == "launch" else "endpoint"
+            return replace(target, quantization=quant, quantization_source=source)
+    return target
+
+
 def discover_model(target: Target) -> str:
-    if target.model:
-        return target.model
-    data = _get_json(target.base_url + "/models", target.api_key, target.timeout)
-    models = [item.get("id") for item in data.get("data", []) if isinstance(item, dict) and item.get("id")]
-    if len(models) != 1:
-        preview = ", ".join(models[:5]) or "none"
-        raise ValueError(f"Endpoint exposes {len(models)} models ({preview}); pass --model or set model in config")
-    return models[0]
+    return discover_target(target).model
 
 
 def chat(target: Target, model: str, prompt: str) -> dict[str, Any]:
@@ -93,7 +138,8 @@ def chat(target: Target, model: str, prompt: str) -> dict[str, Any]:
         message = choice["message"]
         content = message.get("content")
         if not isinstance(content, str) or not content.strip():
-            return {"error": "empty_content", "response": "", "usage": data.get("usage"),
+            return {"error": "output_truncated" if choice.get("finish_reason") == "length" else "empty_content",
+                    "response": "", "usage": data.get("usage"),
                     "finish_reason": choice.get("finish_reason"), "served_model": data.get("model"),
                     "latency_seconds": time.monotonic() - start}
         return {"error": "output_truncated" if choice.get("finish_reason") == "length" else None,
@@ -110,5 +156,7 @@ def chat(target: Target, model: str, prompt: str) -> dict[str, Any]:
                 "retry_after_seconds": retry_after,
                 "latency_seconds": time.monotonic() - start}
     except (error.URLError, TimeoutError, OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+        if isinstance(exc, error.URLError) and isinstance(exc.reason, ConnectionResetError):
+            exc = exc.reason
         return {"error": type(exc).__name__, "response": "", "usage": None,
                 "latency_seconds": time.monotonic() - start}
