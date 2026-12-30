@@ -14,11 +14,11 @@ TASK_NAMES = (
 
 DESCRIPTIONS = {
     "retroactive_state_correction": "Replay moves after an earlier event is corrected",
-    "final_rule_precedence": "Apply ordered rules with a final-rule override stop",
+    "final_rule_precedence": "Stop when a final rule matches",
     "minimum_counterexample": "Find the smallest number satisfying A but violating B, or null",
     "precedence_feasibility": "Find the first valid order or detect a dependency cycle",
     "conditional_shortest_route": "Find a shortest route with an edge disabled after a trigger",
-    "mode_switch_string_machine": "Run a mode-switching text transducer and drop even emissions",
+    "mode_switch_string_machine": "Switch between copying and swapping letters, then keep odd positions",
 }
 
 
@@ -110,46 +110,68 @@ def make_case(task: str, index: int) -> dict:
 
 def prompt(task: str, case: dict) -> str:
     if task == "retroactive_state_correction":
-        return ("Initially A is in red, B in blue, C in green. A move changes one object's box; "
-                "a swap exchanges the boxes of two objects. The numbered events are:\n" +
-                "\n".join(f'{i}. {json.dumps(event)}' for i, event in enumerate(case["events"], 1)) +
-                f'\nCorrection: replace event {case["correction"]["event"]} with '
-                f'{json.dumps(case["correction"]["replacement"])}. Replay from the initial state '
-                'using the corrected event list. Return only JSON with exactly keys A, B, C and box-name values.')
+        def describe(event):
+            if "move" in event:
+                return f'Move {event["move"]} to the {event["to"]} box.'
+            a, b = event["swap"]
+            return f"Swap the locations of {a} and {b}."
+
+        events = "\n".join(f"{i}. {describe(e)}" for i, e in enumerate(case["events"], 1))
+        fix = case["correction"]
+        return (
+            "A starts in the red box, B in the blue box and C in the green box.\n"
+            "A box can hold several objects. The original log reads as follows.\n"
+            f'{events}\nReplace step {fix["event"]} with this instruction: {describe(fix["replacement"])}\n'
+            "Replay the corrected log from the start. Where is each object now?\n"
+            'Return only a JSON object with keys "A", "B" and "C" and lowercase box colors as values.'
+        )
     if task == "final_rule_precedence":
-        rules = "\n".join(f'{i}. if {rule["if"]}, label="{rule["label"]}"'
-                          + (" [final]" if rule["final"] else "")
-                          for i, rule in enumerate(case["rules"], 1))
-        return (f'Value={case["value"]}. Start label="base". Check the rules in order. '
-                'Each matching rule replaces the label. If a matching rule is marked [final], '
-                f'stop immediately and ignore later rules.\n{rules}\n'
-                'Return only JSON with one key, "label".')
+        rules = "\n".join(f'{i}. If the number is {r["if"]}, use "{r["label"]}".'
+                          + (" [final]" if r["final"] else "")
+                          for i, r in enumerate(case["rules"], 1))
+        return (
+            f'The number is {case["value"]}. Start with the label "base".\n'
+            "Check the rules in order. Each match replaces the previous label.\n"
+            "Stop only if a rule marked [final] matches or you reach the end.\n"
+            f'{rules}\nReturn only a JSON object with the final label under "label".'
+        )
     if task == "minimum_counterexample":
-        return (f'Consider integers {case["low"]} through {case["high"]}, inclusive. '
-                f'Condition A: x mod {case["a_mod"]} = {case["a_rem"]}. '
-                f'Condition B: x mod {case["b_mod"]} = {case["b_rem"]}. '
-                'Find the smallest x satisfying A but violating B; return null if none exists. '
-                'Return only JSON with one key, "x".')
+        return (
+            f'Consider the integers from {case["low"]} through {case["high"]}, including both ends.\n'
+            'Find the smallest integer that meets both conditions.\n'
+            f'1. Dividing it by {case["a_mod"]} leaves a remainder of {case["a_rem"]}.\n'
+            f'2. Dividing it by {case["b_mod"]} leaves a remainder other than {case["b_rem"]}.\n'
+            'Return only a JSON object with "x" set to that integer or null if none exists.'
+        )
     if task == "precedence_feasibility":
-        return (f'Tasks A, B, C, D, E each occur exactly once. Prerequisites [first, second] '
-                f'mean first must occur before second: {json.dumps(case["edges"])}. '
-                'If no valid order exists, return {"order":"impossible"}. Otherwise return '
-                'the lexicographically smallest valid complete order as a JSON list under "order". '
-                'Return only JSON.')
+        return (
+            "Can you schedule tasks A, B, C, D and E exactly once each?\n"
+            f'Each pair means the first task must finish before the second.\n{json.dumps(case["edges"])}\n'
+            "If several schedules work, choose the one that comes first alphabetically\n"
+            "when you compare them from left to right.\n"
+            'Return only a JSON object with "order" set to the array of task IDs\n'
+            'or the string "impossible" if no schedule works.'
+        )
     if task == "conditional_shortest_route":
-        return (f'Directed edges: {json.dumps(case["edges"])}. Start at {case["start"]}; '
-                f'goal is {case["goal"]}. As soon as you enter {case["trigger"]}, edge '
-                f'{case["forbidden"][0]}→{case["forbidden"][1]} becomes unavailable for the rest '
-                'of the route. Find a path with the fewest edges; among ties choose the '
-                'lexicographically smallest sequence of node names. Nodes may be revisited. '
-                'Return only JSON with one key, "path", whose value is the list of visited nodes '
-                'including start and goal, or null if unreachable.')
+        a, b = case["forbidden"]
+        roads = ", ".join(f"{x}→{y}" for x, y in case["edges"])
+        return (
+            f'Find a route from {case["start"]} to {case["goal"]} using the fewest one-way roads.\n'
+            f'Roads: {roads}\n'
+            f'As soon as you reach {case["trigger"]}, the road {a}→{b} closes for the rest of your trip.\n'
+            "You may revisit places. For equally short routes, choose the first alphabetically\n"
+            "when you compare the stops from left to right.\n"
+            'Return only a JSON object with "path" set to an array of stops including both\n'
+            'endpoints, or null if the destination is unreachable.'
+        )
     if task == "mode_switch_string_machine":
-        return (f'Input: "{case["source"]}". Read left to right with mode initially 0. '
-                'On #, toggle mode and emit nothing. On a or b, emit it unchanged in mode 0; '
-                'in mode 1 swap a↔b before emitting. After reading all input, delete the '
-                '2nd, 4th, 6th, ... emitted characters (count positions from 1). '
-                'Return only JSON with one key, "result", holding the final string.')
+        return (
+            f'Read "{case["source"]}" from left to right. Start in copy mode.\n'
+            "In copy mode, write each letter as it is. In swap mode, write b for a and a for b.\n"
+            "Each # switches between the two modes. Never write the # itself.\n"
+            "After processing the whole string, keep only letters in positions 1, 3, 5 and so on.\n"
+            'Return only a JSON object with the remaining string under "result".'
+        )
     raise ValueError(f"Unknown task: {task}")
 
 

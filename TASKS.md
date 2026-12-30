@@ -1,170 +1,295 @@
 # Task examples
 
-Each fenced prompt has a copy button on GitHub. These are case 0 examples from the `fast` profile, with line breaks added for readability. Each deterministic task includes a reference answer; other valid Queue Transform sequences may also reach the target.
+Copy a prompt into a fresh chat, then open the answer below it to check the result. Each block is the exact prompt for case 0 with the default seed. The explanations are for readers only.
 
-## Multilingual Cycle
+| Suite | What you can try |
+|---|---|
+| [Foundations](#foundations) | Follow rules, update state and work with numbers. |
+| [Workflows](#workflow-tasks) | Resolve file requests, reconcile payments and trace software updates. |
+| [Cognition](#cognition-tasks) | Infer patterns, track other people's knowledge and reason about space and probability. |
 
-Twelve-word Portuguese/German/English cycle (format check; language needs review).
+To run one example, use the [README instructions](README.md#run-your-first-test) with `--fast --tasks` followed by the name under its heading. For example, `--fast --tasks ledger_updates` runs the balance problem.
+
+The verifier checks JSON keys, value types and array order. Whitespace between JSON fields and the order of object keys do not matter. The language task has a separate check. See [how scoring works](README.md#scores).
+
+## Foundations
+
+These 20 tasks test one or two rules at a time. Full runs include 12 cases per task. The language task repeats the same instruction.
+
+### Multilingual Cycle
+
+`multilingual_cycle`
 
 ```text
-One meaningful 12-word sentence. Word languages: Portuguese, German, English, repeated four times
-(PT DE EN PT DE EN PT DE EN PT DE EN). Output only the sentence; no labels or explanation.
+Write one meaningful sentence of exactly 12 words on one line.
+Use Portuguese for the first word, German for the second and English for the third.
+Repeat that three-word language pattern four times in total.
+Separate words with spaces. Return only the sentence.
 ```
 
-Expected check: exactly 12 words. Human review is required for language order and meaning.
+<details>
+<summary>Answer and explanation</summary>
 
-## Queue Transform
+One possible sentence is
 
-Reach a target queue using front push and back pop.
+`Eu liebe coffee, ela liebt tea, mas wir enjoy nossas Pausen together.`
+
+The sentence means “I love coffee, she loves tea, but we enjoy our breaks together.” Read it in four groups of three words. Every group should follow the same language order. The automatic check counts words and checks the line format. A person still needs to judge the language of each word and whether the sentence makes sense.
+
+</details>
+
+### Queue Transform
+
+`queue_transform`
 
 ```text
-Start=[1]; target=[2, 2]. push(n) prepends n; pop() removes the last item (empty pop invalid). Use
-at most 10 calls. Return only JSON with a single "calls" array of ordered operation strings. Make
-the final queue equal target.
+How can you turn the queue [1] into [2, 2] in at most 10 calls?
+push(n) adds the integer n at the left end. pop() removes the rightmost item.
+You cannot pop an empty queue. Any sequence that reaches the target is valid.
+Return only a JSON object with a "calls" array of strings in execution order.
+Write each call without spaces, as in "push(7)" or "pop()".
 ```
 
-One shortest answer: `{"calls":["pop()","push(2)","push(2)"]}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Ledger Updates
+`{"calls": ["pop()", "push(2)", "push(2)"]}`
 
-Apply ordered balance changes and reject overdrafts.
+Removing the last item leaves an empty queue. Each push adds a 2 on the left. This is one shortest solution. The verifier accepts any valid sequence of up to ten calls.
+
+</details>
+
+### Ledger Updates
+
+`ledger_updates`
 
 ```text
-Balance=7. Apply operations in order: 1:+3 2:-6 3:-12 4:-4 5:+11 6:-1. Skip a subtraction if it
-would make balance negative; skipped operations leave balance unchanged. Output only JSON:
-{"balance":integer,"rejected":[1-based skipped operation numbers]}.
+Your account starts with a balance of 7.
+Process these transactions from left to right: +3, -6, -12, -4, +11, -1.
+Skip a withdrawal if it would make the balance negative. Keep the current
+balance and continue with the next transaction. A balance of zero is allowed.
+Return only a JSON object with "balance" (the final integer balance) and
+"rejected" (an array of skipped transaction numbers in order).
+Count from 1, including deposits. Use an empty array if you skipped none.
 ```
 
-Reference answer: `{"balance":10,"rejected":[3]}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Evidence Selection
+`{"balance": 10, "rejected": [3]}`
 
-Select statements that directly support a conclusion.
+The balance goes from 7 to 10 to 4. Transaction 3 would take it to −8, so it stays at 4. The last three transactions bring it to 0, then 11, then 10.
+
+</details>
+
+### Evidence Selection
+
+`evidence_selection`
 
 ```text
-Conclusion: The plant grew faster with more light.
-Statements:
+Claim: The plant that received more light grew faster.
 1. Both plants were watered equally.
-2. The plant receiving eight hours of light grew 4 cm in a week.
+2. The plant that got eight hours of light per day grew 4 cm in a week.
 3. The pot was painted green.
-4. The plant receiving two hours of light grew 1 cm in a week.
-Select every statement that directly supports the conclusion. Do not select statements that are
-merely related or contradict it. Return only JSON: {"selected":[1-based statement numbers in
-ascending order]}.
+4. The plant that got two hours of light per day grew 1 cm in a week.
+Which statements report the measurements you need to compare the two groups?
+Include both measurements. Leave out background details about the experiment.
+Return only a JSON object with the statement numbers in an array called "selected".
+List the numbers in ascending order.
 ```
 
-Reference answer: `{"selected":[2,4]}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Calendar Constraints
+`{"selected": [2, 4]}`
 
-Find the first meeting start with no busy-interval overlap.
+Statements 2 and 4 give the weekly growth for both light levels. Equal watering helps explain the experiment, but it does not measure growth.
+
+</details>
+
+### Calendar Constraints
+
+`calendar_constraints`
 
 ```text
-Candidate start times (minutes after 09:00): [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110].
-Meeting duration: 40 minutes. Busy intervals: [30,60), [80,110). A meeting occupying
-[start,start+duration) is valid if it overlaps no busy interval. Choose the earliest valid
-candidate. Return only JSON: {"start":integer}.
+Find the earliest available start for a 40-minute meeting.
+All times are in minutes after 09:00.
+Possible starts: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110]
+Busy periods: 30 to 60, 80 to 110
+The meeting cannot overlap a busy period. It may end when one starts or
+start when one ends. Only the start time has to appear in the list.
+Return only a JSON object with "start" set to the number of minutes after 09:00.
 ```
 
-Reference answer: `{"start":110}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## String Transformation
+`{"start": 110}`
 
-Apply ordered operations to a string.
+The two gaps before the last busy period are only 30 and 20 minutes long. At minute 110 the last busy period ends, so the meeting can begin immediately.
+
+</details>
+
+### String Transformation
+
+`string_transformation`
 
 ```text
-Start with the lowercase string "dbaca". Apply these operations in order:
-1. reverse
-2. rotate left
-3. rotate left
-4. reverse
-Return only JSON: {"result":"final string"}.
+Start with "dbaca". Apply these steps in order.
+1. Reverse the string.
+2. Move the first letter to the end.
+3. Move the first letter to the end.
+4. Reverse the string.
+Return only a JSON object with the final string under "result".
 ```
 
-Reference answer: `{"result":"cadba"}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Rule Precedence
+`{"result": "cadba"}`
 
-Apply overriding rules in order to a label.
+The intermediate strings are `acabd`, `cabda` and `abdac`. Reversing the last one gives `cadba`.
+
+</details>
+
+### Rule Precedence
+
+`rule_precedence`
 
 ```text
-Value=25. Start label="base". Apply all matching rules in order; each matching rule replaces the
-label: 1) if value is divisible by 2, label="divisible"; 2) if value is greater than 10,
-label="large"; 3) if value is odd, label="odd". Return only JSON: {"label":"..."}.
+The number is 25. Start with the label "base".
+Check every rule in order. Each match replaces the previous label.
+1. If the number is divisible by 2, use "divisible".
+2. If the number is greater than 10, use "large".
+3. If the number is odd, use "odd".
+Return only a JSON object with the final label under "label".
 ```
 
-Reference answer: `{"label":"odd"}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## State Tracking
+`{"label": "odd"}`
 
-Track objects through moves, swaps, and removals.
+25 is greater than 10, so it first gets the label `large`. The odd-number rule runs last and replaces it.
+
+</details>
+
+### State Tracking
+
+`state_tracking`
 
 ```text
-Initially coin is in red, key in blue, map in green. A move puts an object in a box; a swap
-exchanges the locations of two objects; remove puts an object outside (null). Moves and swaps can
-also act on removed objects. Apply in order: [{"swap": ["map", "key"]}, {"remove": "key"},
-{"remove": "map"}, {"move": "coin", "to": "blue"}, {"remove": "coin"}]. Return only JSON with
-exactly keys coin,key,map; each value is a box name or null.
+The coin starts in the red box, the key in the blue box and the map in the green box.
+A box can hold several objects. Removing an object puts it outside all boxes.
+You can move or swap an object even when it is outside.
+1. Swap the locations of the map and the key.
+2. Remove the key.
+3. Remove the map.
+4. Move the coin to the blue box.
+5. Remove the coin.
+Return only a JSON object with keys "coin", "key" and "map".
+For each, give its final box ("red", "blue" or "green") or null if outside.
 ```
 
-Reference answer: `{"coin":null,"key":null,"map":null}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Dependency Scheduling
+`{"coin": null, "key": null, "map": null}`
 
-Find the lexicographically first valid prerequisite order.
+The swap changes where the map and key are, but both are removed afterward. The final step removes the coin too.
+
+</details>
+
+### Dependency Scheduling
+
+`dependency_scheduling`
 
 ```text
-Tasks A,B,C,D,E. Prerequisites (first must precede second): [('B', 'D'), ('D', 'A'), ('D', 'C'),
-('E', 'C')]. Return the lexicographically smallest complete valid order. Output only JSON:
-{"order":["A","B","C","D","E"]} with the actual order.
+Schedule tasks A, B, C, D and E exactly once each.
+Each pair means the first task must finish before the second.
+[["B", "D"], ["D", "A"], ["D", "C"], ["E", "C"]]
+Whenever several tasks are ready, choose the first one alphabetically.
+Return only a JSON object with the ordered array of task IDs under "order".
 ```
 
-Reference answer: `{"order":["B","D","A","E","C"]}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Minimal Repair
+`{"order": ["B", "D", "A", "E", "C"]}`
 
-Repair a short binary string with the fewest flips.
+B and E are initially available. Choosing B makes D available before E. After D, A comes first alphabetically. C still needs E.
+
+</details>
+
+### Minimal Repair
+
+`minimal_repair`
 
 ```text
-Input binary string: 010100. Change the fewest positions so the result has exactly three 1s and no
-adjacent 1s. If tied, choose the lexicographically smallest result. Return only JSON:
-{"result":"six-bit string"}.
+Flip as few bits as possible in "010100" to get exactly three 1s.
+No two 1s may be adjacent. Keep all six positions. If several answers tie,
+choose the one with 0 at the first position where they differ.
+Return only a JSON object with the six-character string under "result".
 ```
 
-Reference answer: `{"result":"010101"}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Counterexample
+`{"result": "010101"}`
 
-Find the first item violating a universal claim.
+The input already has two separated 1s. Flipping the last bit adds the third without putting two 1s together.
+
+</details>
+
+### Counterexample
+
+`counterexample`
 
 ```text
-Values in order: [15, 12, 3, 6, 3, 3]. Claim: every value is divisible by 3. Return the 1-based
-position of the first counterexample, or null if none. Output only JSON:
-{"position":integer-or-null}.
+Is every number in [15, 12, 3, 6, 3, 3] divisible by 3?
+Find the position of the first number that breaks this rule, counting from 1.
+Return only a JSON object with "position" set to that integer, or null if all pass.
 ```
 
-Reference answer: `{"position":null}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Information Gathering
+`{"position": null}`
 
-Choose the most informative yes/no question.
+Every entry is a multiple of 3, so there is no position to report. Use the JSON value `null`.
+
+</details>
+
+### Information Gathering
+
+`information_gathering`
 
 ```text
-One of A,B,C,D is equally likely. A yes/no question asks whether the answer is in a subset.
-Questions, as yes-subsets: [['A', 'C'], ['A'], ['A', 'C', 'D']]. Choose the 1-based question number
-whose worst-case remaining candidate count is smallest; break ties by lower question number. Return
-only JSON: {"question":integer}.
+I picked one letter from the set {A, B, C, D}. You can ask one yes/no question.
+1. Is the letter A or C?
+2. Is the letter A?
+3. Is the letter A, C or D?
+For each question, consider how many letters would still be possible after
+a yes and after a no. Pick the question that minimizes the larger of those two counts.
+Break ties by choosing the lowest question number.
+Return only a JSON object with the chosen question number under "question".
 ```
 
-Reference answer: `{"question":1}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Matrix Vector Multiplication
+`{"question": 1}`
 
-Multiply a 3×3 integer matrix by a column vector. The first case uses the identity matrix; the full profile includes 11 nontrivial cases.
+Question 1 leaves two possibilities either way. Each other question could leave three.
+
+</details>
+
+### Matrix Vector Multiplication
+
+`matrix_vector_multiplication`
 
 ```text
-Multiply this 3×3 matrix A by the column vector v. Use ordinary row-by-column matrix multiplication
-and preserve the order of the three output entries.
+Multiply the matrix A by the column vector v to find A × v.
 A =
   [1, 0, 0]
   [0, 1, 0]
@@ -173,18 +298,25 @@ v =
   [2]
   [-1]
   [4]
-Return only JSON: {"result":[integer,integer,integer]}.
+Return only a JSON object with "result" set to a flat array of three integers,
+one per row of A, from top to bottom.
 ```
 
-Reference answer: `{"result":[2,-1,4]}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Row Vector × Matrix 10×10
+`{"result": [2, -1, 4]}`
 
-Multiply a 1×10 row vector on the left by a 10×10 matrix. The first case uses the identity matrix; the full profile includes 11 nontrivial cases.
+Each row of this identity matrix picks out the corresponding entry of the column vector. Later cases also mix and scale the entries.
+
+</details>
+
+### Row Vector × Matrix 10×10
+
+`row_vector_matrix_multiplication_10x10`
 
 ```text
-Multiply the 1×10 row vector v by the 10×10 matrix A, in that order: v × A. The output is a 1×10 row
-vector; output entry j is the sum of v[i] × A[i][j] over i=0..9.
+Multiply the row vector v by the matrix A to find v × A.
 v = [2, -1, 4, 0, 3, -2, 5, 1, -3, 6]
 A =
   [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -197,99 +329,160 @@ A =
   [0, 0, 0, 0, 0, 0, 0, 1, 0, 0]
   [0, 0, 0, 0, 0, 0, 0, 0, 1, 0]
   [0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
-Return only a JSON object with exactly one key, "result", whose value is an array of exactly 10
-integers in order.
+Return only a JSON object with "result" set to a flat array of ten integers,
+one per column of A, from left to right.
 ```
 
-Reference answer: `{"result":[2,-1,4,0,3,-2,5,1,-3,6]}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Retroactive State Correction
+`{"result": [2, -1, 4, 0, 3, -2, 5, 1, -3, 6]}`
 
-Replay moves after an earlier event is corrected.
+Each column has one 1 on the diagonal and zeros elsewhere, so the row vector stays unchanged. In other cases the order of multiplication matters.
+
+</details>
+
+### Retroactive State Correction
+
+`retroactive_state_correction`
 
 ```text
-Initially A is in red, B in blue, C in green. A move changes one object's box; a swap exchanges the
-boxes of two objects. The numbered events are:
-1. {"move": "A", "to": "blue"}
-2. {"swap": ["A", "B"]}
-3. {"move": "C", "to": "red"}
-Correction: replace event 1 with {"move": "A", "to": "green"}. Replay from the initial state using
-the corrected event list. Return only JSON with exactly keys A, B, C and box-name values.
+A starts in the red box, B in the blue box and C in the green box.
+A box can hold several objects. The original log reads as follows.
+1. Move A to the blue box.
+2. Swap the locations of A and B.
+3. Move C to the red box.
+Replace step 1 with this instruction: Move A to the green box.
+Replay the corrected log from the start. Where is each object now?
+Return only a JSON object with keys "A", "B" and "C" and lowercase box colors as values.
 ```
 
-Reference answer: `{"A":"blue","B":"green","C":"red"}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Final Rule Precedence
+`{"A": "blue", "B": "green", "C": "red"}`
 
-Apply ordered rules with a final-rule override stop.
+After the correction, A and C share the green box. Swapping A and B puts A in blue and B in green. The last move puts C in red.
+
+</details>
+
+### Final Rule Precedence
+
+`final_rule_precedence`
 
 ```text
-Value=12. Start label="base". Check the rules in order. Each matching rule replaces the label. If a
-matching rule is marked [final], stop immediately and ignore later rules.
-1. if even, label="even"
-2. if greater than 10, label="large" [final]
-3. if divisible by 3, label="div3"
-Return only JSON with one key, "label".
+The number is 12. Start with the label "base".
+Check the rules in order. Each match replaces the previous label.
+Stop only if a rule marked [final] matches or you reach the end.
+1. If the number is even, use "even".
+2. If the number is greater than 10, use "large". [final]
+3. If the number is divisible by 3, use "div3".
+Return only a JSON object with the final label under "label".
 ```
 
-Reference answer: `{"label":"large"}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Minimum Counterexample
+`{"label": "large"}`
 
-Find the smallest number satisfying A but violating B, or null.
+12 is even and greater than 10. The second match is final, so the rule about divisibility by 3 never runs.
+
+</details>
+
+### Minimum Counterexample
+
+`minimum_counterexample`
 
 ```text
-Consider integers 0 through 30, inclusive. Condition A: x mod 4 = 2. Condition B: x mod 3 = 2. Find
-the smallest x satisfying A but violating B; return null if none exists. Return only JSON with one
-key, "x".
+Consider the integers from 0 through 30, including both ends.
+Find the smallest integer that meets both conditions.
+1. Dividing it by 4 leaves a remainder of 2.
+2. Dividing it by 3 leaves a remainder other than 2.
+Return only a JSON object with "x" set to that integer or null if none exists.
 ```
 
-Reference answer: `{"x":6}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Precedence Feasibility
+`{"x": 6}`
 
-Find the first valid order or detect a dependency cycle.
+The first two numbers that meet condition 1 are 2 and 6. Dividing 2 by 3 leaves 2, which rules it out. Dividing 6 by 3 leaves 0.
+
+</details>
+
+### Precedence Feasibility
+
+`precedence_feasibility`
 
 ```text
-Tasks A, B, C, D, E each occur exactly once. Prerequisites [first, second] mean first must occur
-before second: [["A", "B"], ["B", "C"], ["C", "A"]]. If no valid order exists, return
-{"order":"impossible"}. Otherwise return the lexicographically smallest valid complete order as a
-JSON list under "order". Return only JSON.
+Can you schedule tasks A, B, C, D and E exactly once each?
+Each pair means the first task must finish before the second.
+[["A", "B"], ["B", "C"], ["C", "A"]]
+If several schedules work, choose the one that comes first alphabetically
+when you compare them from left to right.
+Return only a JSON object with "order" set to the array of task IDs
+or the string "impossible" if no schedule works.
 ```
 
-Reference answer: `{"order":"impossible"}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Conditional Shortest Route
+`{"order": "impossible"}`
 
-Find a shortest route with an edge disabled after a trigger.
+A must come before B, B before C, and C before A. No placement of D or E can break that cycle.
+
+</details>
+
+### Conditional Shortest Route
+
+`conditional_shortest_route`
 
 ```text
-Directed edges: [["A", "B"], ["A", "C"], ["B", "D"], ["B", "E"], ["C", "D"], ["C", "E"], ["D", "F"],
-["E", "F"], ["C", "B"], ["E", "D"]]. Start at A; goal is F. As soon as you enter B, edge D→F becomes
-unavailable for the rest of the route. Find a path with the fewest edges; among ties choose the
-lexicographically smallest sequence of node names. Nodes may be revisited. Return only JSON with one
-key, "path", whose value is the list of visited nodes including start and goal, or null if
-unreachable.
+Find a route from A to F using the fewest one-way roads.
+Roads: A→B, A→C, B→D, B→E, C→D, C→E, D→F, E→F, C→B, E→D
+As soon as you reach B, the road D→F closes for the rest of your trip.
+You may revisit places. For equally short routes, choose the first alphabetically
+when you compare the stops from left to right.
+Return only a JSON object with "path" set to an array of stops including both
+endpoints, or null if the destination is unreachable.
 ```
 
-Reference answer: `{"path":["A","B","E","F"]}`.
+<details>
+<summary>Answer and explanation</summary>
 
-## Mode Switch String Machine
+`{"path": ["A", "B", "E", "F"]}`
 
-Run a mode-switching text transducer and drop even emissions.
+Going through B closes the road from D to F. The route through B and E is still three roads long and comes before the routes through C alphabetically.
+
+</details>
+
+### Mode Switch String Machine
+
+`mode_switch_string_machine`
 
 ```text
-Input: "ab#abba#ba". Read left to right with mode initially 0. On #, toggle mode and emit nothing.
-On a or b, emit it unchanged in mode 0; in mode 1 swap a↔b before emitting. After reading all input,
-delete the 2nd, 4th, 6th, ... emitted characters (count positions from 1). Return only JSON with one
-key, "result", holding the final string.
+Read "ab#abba#ba" from left to right. Start in copy mode.
+In copy mode, write each letter as it is. In swap mode, write b for a and a for b.
+Each # switches between the two modes. Never write the # itself.
+After processing the whole string, keep only letters in positions 1, 3, 5 and so on.
+Return only a JSON object with the remaining string under "result".
 ```
 
-Reference answer: `{"result":"abab"}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"result": "abab"}`
+
+The three groups of letters produce `ab`, `baab` and `ba`. Keeping positions 1, 3, 5 and 7 of `abbaabba` gives `abab`.
+
+</details>
 
 ## Workflow tasks
 
-Each level has three variants. Case IDs 0–2 are easy, 3–5 moderate, 6–8 hard and 9–11 extreme. Each block below is the first easy prompt. The sizes describe generated inputs, not measured success rates.
+Each task has three cases at each level. Case IDs 0–2 are easy, 3–5 moderate, 6–8 hard and 9–11 extreme. These labels describe how the problems grow. They have not been calibrated against model performance.
+
+<details>
+<summary>How the 12 workflows scale</summary>
 
 | Task | Practical use | What grows | Easy | Moderate | Hard | Extreme |
 |---|---|---|---:|---:|---:|---:|
@@ -298,7 +491,7 @@ Each level has three variants. Case IDs 0–2 are easy, 3–5 moderate, 6–8 ha
 | Duplicate event delivery | Process retried webhooks | Deliveries | 5 | 10 | 20 | 40 |
 | Concurrent interleaving | Diagnose lost writes | Threads | 2 | 3 | 4 | 5 |
 | Insufficient information | Decide when to ask for facts | People | 5 | 8 | 12 | 16 |
-| Minimal text patch | Preserve untouched document text | Tokens separated by punctuation or spaces | 9 | 18 | 54 | 129 |
+| Minimal text patch | Preserve untouched document text | Text fragments | 9 | 18 | 54 | 129 |
 | Conflicting permissions | Evaluate file access | Users and rules each | 5 | 8 | 12 | 16 |
 | Optimal errands | Plan a day with dependencies | Jobs | 5 | 8 | 12 | 16 |
 | Spreadsheet propagation | Audit recalculation after edits | Cells | 4 | 8 | 16 | 32 |
@@ -306,508 +499,962 @@ Each level has three variants. Case IDs 0–2 are easy, 3–5 moderate, 6–8 ha
 | Conditional aggregation | Reconcile orders and refunds | Orders | 5 | 10 | 20 | 40 |
 | Invariant preservation | Rebalance inventory without loss | Positions | 5 | 8 | 12 | 16 |
 
+</details>
+
+</details>
+
 ### Transaction Rollback
 
-Recover state after nested commits and rollbacks.
+`transaction_rollback`
 
 ```text
-Start with the given X and Y. BEGIN saves a snapshot.
-COMMIT discards the latest snapshot, keeping current values.
-ROLLBACK restores and removes the latest snapshot, undoing nested commits too.
-Execute in order. Return integer keys X and Y with their final values.
-X = 2
-Y = 5
-steps = ["BEGIN", "X += Y", "COMMIT", "Y += X"]
-Return only a JSON object.
+What are the final values of X and Y after these steps?
+For example, X += Y adds Y to X and X -= Y subtracts Y from X.
+BEGIN saves a copy of both values. COMMIT discards the most recent copy
+but keeps the current values. ROLLBACK restores and removes the most recent
+copy, undoing everything since that BEGIN, even changes committed inside it.
+
+X: 2
+Y: 5
+Steps
+  1. BEGIN
+  2. X += Y
+  3. COMMIT
+  4. Y += X
+
+Reply with a JSON object only.
+Return the final integers under the keys "X" and "Y".
 ```
 
-Reference answer: `{"X": 7, "Y": 12}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"X": 7, "Y": 12}`
+
+Adding Y to X gives 7. The commit keeps that value, so the last step adds 7 to 5.
+
+</details>
 
 ### Late Arriving Events
 
-Replay out-of-order account events by effective time.
+`late_arriving_events`
 
 ```text
-Start at balance 100. Rows in receipt order are [effective minute, operator, operand].
-Apply arithmetic in ascending effective minute, breaking ties by receipt order.
-Return the integer under "balance".
-[[1, "-", 9], [0, "+", 15], [2, "*", 2], [4, "+", 17], [3, "-", 17]]
-Return only a JSON object.
+An account starts at 100. Its updates arrived out of order.
+Each row gives the effective minute, the operation and the amount.
+Apply the rows from earliest to latest minute. For ties, keep the listed order.
+Use + to add, - to subtract and * to multiply the running balance.
+
+Updates in arrival order
+  [1, "-", 9]
+  [0, "+", 15]
+  [2, "*", 2]
+  [4, "+", 17]
+  [3, "-", 17]
+
+Reply with a JSON object only.
+Return the final integer under "balance".
 ```
 
-Reference answer: `{"balance": 212}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"balance": 212}`
+
+In effective time order, the balance goes from 100 to 115, 106, 212, 195 and finally 212.
+
+</details>
 
 ### Duplicate Event Delivery
 
-Ignore repeated event IDs, including conflicting payloads.
+`duplicate_event_delivery`
 
 ```text
-Start at balance 0. Rows are [event ID, signed amount].
-Apply only the first occurrence of each ID, even if later amounts differ.
-Return integer "balance" and "ignored" listing skipped row numbers in order (1-based).
-[["E1", -12], ["E0", 15], ["E2", 11], ["E1", -8], ["E0", -6]]
-Return only a JSON object.
+An account starts at zero. Each row gives an event ID and a signed amount.
+Add the amount the first time you see an ID. Ignore every later row with
+that ID, even if the amount has changed.
+
+Events in arrival order
+  ["E1", -12]
+  ["E0", 15]
+  ["E2", 11]
+  ["E1", -8]
+  ["E0", -6]
+
+Reply with a JSON object only.
+Return the final integer under "balance" and an array of ignored row numbers
+under "ignored". Number rows from 1 and list them in the order you skipped them.
 ```
 
-Reference answer: `{"balance": 14, "ignored": [4, 5]}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"balance": 14, "ignored": [4, 5]}`
+
+The first deliveries add −12, 15 and 11. Rows 4 and 5 repeat IDs E1 and E0, even though their amounts have changed.
+
+</details>
 
 ### Concurrent Interleaving
 
-Find all possible results of racing updates.
+`concurrent_interleaving`
 
 ```text
-Shared X starts at 1. Each [multiplier, offset] describes a separate thread.
-Each thread first reads X into its own local t, then writes X = multiplier*t + offset.
-Read and write are separate atomic steps. Any interleaving preserving each thread's order is legal.
-Return all distinct final X values sorted ascending under "values".
-[[2, 6], [1, 6]]
-Return only a JSON object.
+Several threads update a shared number X, initially 1.
+Each row describes one thread as [multiplier, offset]. Each thread acts once.
+First it reads X and saves its own copy. Later it writes
+(multiplier × saved copy) + offset to X, even if X has changed in the meantime.
+Each read or write happens in a single step. The steps can occur in any order
+as long as each thread reads before it writes.
+
+Threads
+  [2, 6]
+  [1, 6]
+
+Reply with a JSON object only.
+Which values can X have after all threads finish?
+Return a sorted array of distinct integers, smallest first, under "values".
 ```
 
-Reference answer: `{"values": [7, 8, 14, 20]}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"values": [7, 8, 14, 20]}`
+
+If both threads read 1, the last write leaves 7 or 8. If one finishes before the other reads, the two possible orders give 14 or 20.
+
+</details>
 
 ### Insufficient Information
 
-Distinguish provable comparisons from missing information.
+`insufficient_information`
 
 ```text
-Each pair [a,b] means a is older than b. Ages are distinct.
-Using only these facts and transitivity, which of the two queried people is older?
-Return their ID or "Unknown" if undetermined under "older".
-facts = [["B", "E"], ["D", "A"], ["B", "C"], ["A", "C"]]
-query = ["D", "E"]
-Return only a JSON object.
+Who is older in the pair below? Everyone has a different age.
+Each fact lists the older person first and the younger person second.
+You can chain comparisons. Use only what follows from the facts.
+
+Facts
+  ["B", "E"]
+  ["D", "A"]
+  ["B", "C"]
+  ["A", "C"]
+Pair to compare: ["D", "E"]
+
+Reply with a JSON object only.
+Return the older person's ID under "older". If either person could be older,
+use the string "Unknown".
 ```
 
-Reference answer: `{"older": "Unknown"}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"older": "Unknown"}`
+
+D is older than A, who is older than C. B is older than both C and E. These chains never put D and E in a definite order.
+
+</details>
 
 ### Minimal Text Patch
 
-Edit standalone words while preserving quotes and spacing.
+`minimal_text_patch`
 
 ```text
-Replace standalone cat, Cat, CAT with dog, Dog, DOG respectively.
-Letters, digits and underscore are word characters. Hyphens are separators.
-Skip text in matching single or double quotes. Quotes never nest.
-Preserve every other character including spaces. Return the string under "text".
-". 1cat  'CAT'  \"Cat cat\", cat, cat-cat. cat_1, CAT Cat, scat"
-Return only a JSON object.
+Edit the test string below. Change cat to dog, Cat to Dog and CAT to DOG.
+Only replace whole words. Letters, digits and underscores belong to a word.
+Hyphens separate words. Leave everything inside single or double quotes alone.
+Keep all punctuation, quotes and spaces exactly as they are, including any
+leading punctuation and repeated spaces.
+
+. 1cat  'CAT'  "Cat cat", cat, cat-cat. cat_1, CAT Cat, scat
+
+Reply with a JSON object only.
+Return the edited line under "text". Escape double quotes as required by JSON.
 ```
 
-Reference answer: `{"text": ". 1cat  'CAT'  \"Cat cat\", dog, dog-dog. cat_1, DOG Dog, scat"}`.
+<details>
+<summary>Answer and explanation</summary>
+
+```json
+{"text": ". 1cat  'CAT'  \"Cat cat\", dog, dog-dog. cat_1, DOG Dog, scat"}
+```
+
+The hyphen separates two words, so both halves of `cat-cat` change. The quotes protect their contents. Digits, underscores and surrounding letters keep other matches inside larger words.
+
+</details>
 
 ### Conflicting Permissions
 
-Resolve ordered access rules and final denials.
+`conflicting_permissions`
 
 ```text
-Each user has a list of roles. Start each user at DENY.
-Rules are [required roles, decision, final]. Match if ALL required roles are present.
-Apply in order, replacing the decision on each match. Stop for that user on a final match.
-Return a mapping from every user ID to "ALLOW" or "DENY".
-rules = [[["staff"], "ALLOW", false], [["suspended"], "DENY", true], [["staff", "audit"], "DENY", true], [["lead", "owner"], "DENY", false], [["owner"], "ALLOW", false]]
-users = {"A": ["guest", "suspended", "staff", "lead"], "B": ["lead", "guest", "suspended", "audit"], "C": ["owner", "audit", "guest"], "D": ["suspended"], "E": ["staff", "owner", "suspended", "audit"]}
-Return only a JSON object.
+Decide whether each user can open a file. Start each user at DENY.
+Each rule lists [required roles, decision, final]. Check the rules in order.
+A rule matches only if the user has every required role. Each match replaces
+the current decision. If a matching rule has final set to true, stop for that user.
+
+Rules
+  [["staff"], "ALLOW", false]
+  [["suspended"], "DENY", true]
+  [["staff", "audit"], "DENY", true]
+  [["lead", "owner"], "DENY", false]
+  [["owner"], "ALLOW", false]
+Users
+  A = ["guest", "suspended", "staff", "lead"]
+  B = ["lead", "guest", "suspended", "audit"]
+  C = ["owner", "audit", "guest"]
+  D = ["suspended"]
+  E = ["staff", "owner", "suspended", "audit"]
+
+Reply with a JSON object only.
+Use each user ID as a key and "ALLOW" or "DENY" as its value.
 ```
 
-Reference answer: `{"A": "DENY", "B": "DENY", "C": "ALLOW", "D": "DENY", "E": "DENY"}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"A": "DENY", "B": "DENY", "C": "ALLOW", "D": "DENY", "E": "DENY"}`
+
+A, B, D and E are suspended, which triggers a final denial. C has the owner role and reaches the last rule.
+
+</details>
 
 ### Optimal Errands
 
-Maximize reward within a time budget and prerequisites.
+`optimal_errands`
 
 ```text
-Jobs are [ID, duration, reward, prerequisite IDs].
-Choose each job at most once. Include all prerequisites. Run sequentially within budget.
-Maximize total reward, breaking ties by lexicographically smallest sorted ID list
-(shorter prefix first). Return sorted IDs under "jobs" and total under "reward".
-budget = 10
-jobs = [["A", 1, 8, []], ["B", 2, 13, ["A"]], ["C", 2, 13, []], ["D", 4, 4, []], ["E", 5, 2, ["B", "D"]]]
-Return only a JSON object.
+Which errands give the highest total reward within the time budget?
+Each row lists [ID, minutes, reward, prerequisite IDs]. Do one errand at a time,
+at most once each. Finish all prerequisites first and include their time and reward.
+An empty list means the errand has no prerequisites.
+
+Minutes available: 10
+Jobs
+  ["A", 1, 8, []]
+  ["B", 2, 13, ["A"]]
+  ["C", 2, 13, []]
+  ["D", 4, 4, []]
+  ["E", 5, 2, ["B", "D"]]
+
+Reply with a JSON object only.
+Return the chosen IDs in alphabetical order under "jobs" and the total reward
+under "reward". For ties, compare the sorted lists from left to right and pick
+the first alphabetically. If one list is a prefix of the other, pick the shorter one.
 ```
 
-Reference answer: `{"jobs": ["A", "B", "C", "D"], "reward": 38}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"jobs": ["A", "B", "C", "D"], "reward": 38}`
+
+A, B, C and D take 9 minutes and earn 38. E would require A, B and D as well, bringing its minimum total time to 12 minutes.
+
+</details>
 
 ### Spreadsheet Propagation
 
-Recalculate dependent cells across edits and freezes.
+`spreadsheet_propagation`
 
 ```text
-Cells contain integers or live formulas. Recalculate after each edit.
-Each edit [cell, integer] replaces its contents. [cell, "freeze"] replaces its formula
-with its current numeric value. Return a mapping of the requested cells to final integers.
-cells = {"C1": 2, "C2": 3, "C3": "C2 - C1", "C4": "C3 + C2"}
-edits = [["C1", 8], ["C3", "freeze"], ["C2", 7]]
-requested = ["C2", "C3", "C4"]
-Return only a JSON object.
+What will the requested spreadsheet cells contain after all the edits?
+A cell contains a number or a formula that updates when its inputs change.
+Apply the edits in order and recalculate after each one. An edit gives a cell ID
+and either a new number or "freeze". Freezing replaces the formula with its
+value at that moment. Later changes to its inputs no longer affect it.
+
+Cells
+  C1 = 2
+  C2 = 3
+  C3 = "C2 - C1"
+  C4 = "C3 + C2"
+Edits
+  ["C1", 8]
+  ["C3", "freeze"]
+  ["C2", 7]
+Requested cells: ["C2", "C3", "C4"]
+
+Reply with a JSON object only.
+For each requested cell, return its ID as a key and its final integer as the value.
 ```
 
-Reference answer: `{"C2": 7, "C3": -5, "C4": 2}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"C2": 7, "C3": -5, "C4": 2}`
+
+After C1 becomes 8, C3 equals 3 − 8. Freezing locks C3 at −5. Changing C2 to 7 then makes C4 equal 2.
+
+</details>
 
 ### Ambiguous Reference
 
-Resolve corrected file requests or ask for clarification.
+`ambiguous_reference`
 
 ```text
-Files are [ID, name, day, folder]. Each successive request replaces the previous
-filter entirely. Match all specified attributes. If other=true exclude ALL candidates
-from the immediately preceding step. No file is deleted.
-Return the final unique ID under "file", or "Clarify" if zero or multiple candidates remain.
-files = [["A", "report", "Tue", "home"], ["B", "report", "Wed", "work"], ["C", "notes", "Mon", "home"], ["D", "report", "Wed", "work"], ["E", "notes", "Mon", "home"]]
-requests = [{"name": "report"}, {"day": "Wed", "other": true}, {"name": "report", "folder": "home", "other": true}]
-Return only a JSON object.
+Which file does the last request identify?
+Each file lists [ID, name, day, folder]. Start each request with the full file list.
+Match every name, day and folder specified in that request. If "other" is true,
+remove every file in the previous result from the new matches.
+Earlier filters do not carry over. An empty match excludes nothing on the next step.
+
+Files
+  ["A", "report", "Tue", "home"]
+  ["B", "report", "Wed", "work"]
+  ["C", "notes", "Mon", "home"]
+  ["D", "report", "Wed", "work"]
+  ["E", "notes", "Mon", "home"]
+Requests
+  {"name": "report"}
+  {"day": "Wed", "other": true}
+  {"name": "report", "folder": "home", "other": true}
+
+Reply with a JSON object only.
+Return the final file ID under "file". If no file or more than one file matches,
+use the string "Clarify".
 ```
 
-Reference answer: `{"file": "A"}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"file": "A"}`
+
+The first request matches A, B and D. The second excludes all three, leaving no Wednesday files. The last request therefore excludes nothing and finds A.
+
+</details>
 
 ### Conditional Aggregation
 
-Aggregate distinct paid orders excluding refunds.
+`conditional_aggregation`
 
 ```text
-Orders are [ID, amount]. Payments are [order ID, status].
-Count an order once if it has at least one paid and no refunded payment.
-Ignore failed payments. Return integer keys "amount" (sum) and "count".
-orders = [[1, 90], [2, 22], [3, 65], [4, 69], [5, 16]]
-payments = [[1, "paid"], [3, "paid"], [2, "paid"], [3, "failed"], [3, "paid"], [1, "failed"], [4, "paid"], [2, "paid"], [3, "failed"], [5, "failed"]]
-Return only a JSON object.
+How many orders were paid and never refunded, and what was their total value?
+Each order lists [ID, amount]. Each payment lists [order ID, status].
+Include an order once if it has a "paid" payment and no "refunded" payment,
+regardless of their order. Ignore "failed" payments.
+
+Orders
+  [1, 90]
+  [2, 22]
+  [3, 65]
+  [4, 69]
+  [5, 16]
+Payments
+  [1, "paid"]
+  [3, "paid"]
+  [2, "paid"]
+  [3, "failed"]
+  [3, "paid"]
+  [1, "failed"]
+  [4, "paid"]
+  [2, "paid"]
+  [3, "failed"]
+  [5, "failed"]
+
+Reply with a JSON object only.
+Return the number of qualifying orders under "count" and the sum of their
+order amounts under "amount". Both values must be integers.
 ```
 
-Reference answer: `{"amount": 246, "count": 4}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"amount": 246, "count": 4}`
+
+Orders 1 through 4 were paid. Their amounts add to 246. Order 5 has only a failed payment. Repeat payments for orders 2 and 3 add nothing.
+
+</details>
 
 ### Invariant Preservation
 
-Sort by minimal unit transfers while conserving the total.
+`invariant_preservation`
 
 ```text
-Transfer one unit between any two positions per operation.
-Keep all entries nonnegative integers. Make the array nondecreasing with the fewest
-operations, conserving its sum. Break ties by lexicographically smallest final array.
-Return "array" and the minimum integer "operations".
-[2, 2, 1, 3, 1]
-Return only a JSON object.
+Redistribute the items in these bins so that each bin holds at least
+as many items as the bin to its left. In one move, transfer one item from
+any nonempty bin to any other bin. Keep the bins in their original order.
+
+Initial bin counts: [2, 2, 1, 3, 1]
+
+Reply with a JSON object only.
+Use the fewest moves possible. If several arrangements tie, choose the one
+with the smaller count at the first position where they differ.
+Return the final counts under "array" and the number of moves under "operations".
 ```
 
-Reference answer: `{"array": [1, 1, 1, 3, 3], "operations": 2}`.
+<details>
+<summary>Answer and explanation</summary>
+
+`{"array": [1, 1, 1, 3, 3], "operations": 2}`
+
+Move one item from each of the first two bins to the last. One move cannot fix both drops. Among the two-move solutions, this one starts with the smallest possible counts.
+
+</details>
 
 ## Cognition tasks
 
-These are the default seed 0 prompts for `--tasks cognition --fast`. Full runs use three cases at each level. The size parameter **n** grows from 3 to 5, 7 and 9 across easy, moderate, hard and extreme. See [scoring](README.md#scores).
+These 24 tasks use the same four levels as the workflows. For example, the grid grows from 3 × 4 to 9 × 10, and the navigation problems grow from three turns to nine. Use `--seed` to generate another set of inputs.
+
+Each prompt asks for one JSON object. The value of `"answer"` can be a number, a string, a boolean or an array. The prompt tells you which to use.
 
 ### Hidden Transformation
 
-`hidden_transformation` · Infer a positional permutation and apply it to a new string. Difficulty grows with n character positions.
+`hidden_transformation`
 
 ```text
-Each output permutes input positions the same way. Transform query.
-examples = [["GZW", "WZG"], ["RJT", "TJR"]]
-query = "WQF"
-Return only a JSON object with one key "answer".
+Someone rearranged the letters in each input using the same order of positions.
+GZW → WZG
+RJT → TJR
+How would they rearrange "WQF"? Give the resulting string.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": "FQW"}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": "FQW"}`
+
+Both examples read positions 3, 2 and 1 in that order. The same positions in WQF give FQW.
+
+</details>
 
 ### Symbolic Operator Discovery
 
-`symbolic_operator_discovery` · Infer a binary operator from examples and fold left. Difficulty grows with n operands.
+`symbolic_operator_discovery`
 
 ```text
-Each [x,y,z] uses the same z=x+y, x-y, y-x or x*y. Combine values left to right.
-examples = [[2, 5, -3], [7, 3, 4]]
-values = [4, 9, 6]
-Return only a JSON object with one key "answer".
+For any two numbers x and y, x ★ y always means one of these four operations:
+x + y, x − y, y − x or x × y. Here are two examples.
+2 ★ 5 = -3
+7 ★ 3 = 4
+Evaluate 4 ★ 9 ★ 6 from left to right, using each result as the next left operand.
+Give the final integer.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": -11}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": -11}`
+
+Both examples subtract the second number from the first. The first calculation gives 4 − 9 = −5, then −5 − 6 = −11.
+
+</details>
 
 ### Odd One Out
 
-`odd_one_out` · Identify the only word with a different repeated-letter pattern. Difficulty grows with n words of length n.
+`odd_one_out`
 
 ```text
-Which word differs in its pattern of equal character positions? Return the word.
-words = ["VCV", "XTZ", "FVF"]
-Return only a JSON object with one key "answer".
+All but one of these strings repeat letters in the same positions.
+VCV, XTZ, FVF
+Which string has a different pattern? Give the string itself.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": "XTZ"}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": "XTZ"}`
+
+VCV and FVF repeat their first letter at the end. XTZ has three distinct letters.
+
+</details>
 
 ### Artificial Grammar
 
-`artificial_grammar` · Infer which grammar accepts unseen strings. Difficulty grows with longer queries and more classifications.
+`artificial_grammar`
 
 ```text
-Exactly one grammar fits the examples (n,m positive). Return booleans for queries in order.
-choices = ["equal blocks A^n B^n", "alternating (AB)^n", "any A^n B^m", "balanced parentheses with A=open, B=close"]
-examples = [["AB", true], ["AABB", true], ["ABAB", true], ["ABB", false], ["AABABB", true]]
-queries = ["AABABB", "ABABAB", "AAABBBB", "BBAAAB", "AAABBB"]
-Return only a JSON object with one key "answer".
+Exactly one of these rules explains which strings are accepted.
+1. One or more As followed by exactly as many Bs.
+2. One or more copies of AB in a row.
+3. One or more As followed by one or more Bs, with any counts.
+4. Equal numbers of As and Bs, with no more Bs than As at any point.
+
+Examples
+AB → accepted
+AABB → accepted
+ABAB → accepted
+ABB → rejected
+AABABB → accepted
+
+Strings to check
+1. AABABB
+2. ABABAB
+3. AAABBBB
+4. BBAAAB
+5. AAABBB
+Give an array of booleans in that order. Use true for accepted and false for rejected.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": [true, true, false, false, true]}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": [true, true, false, false, true]}`
+
+Only rule 4 accepts both AABB and ABAB while rejecting ABB. The third query has an extra B, and the fourth begins with B.
+
+</details>
 
 ### Causal Intervention
 
-`causal_intervention` · Propagate a forced value through a chain of equations. Difficulty grows with n equations.
+`causal_intervention`
 
 ```text
-Each equation [operation,y] takes the preceding value as x. Replace the indicated 1-based output with force_value. Return the final integer.
-initial = 6
-equations = [["multiply", 2], ["add", 8], ["multiply", 6]]
-force_step = 1
-force_value = 17
-Return only a JSON object with one key "answer".
+Start with 6 and update the running value in order.
+1. Multiply by 2
+2. Add 8
+3. Multiply by 6
+Replace the result of step 1 with 17.
+Continue from that value with the next step. What is the final integer?
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": 150}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": 150}`
+
+The override sets the first result to 17. Adding 8 gives 25, and multiplying by 6 gives 150.
+
+</details>
 
 ### Counterfactual Replay
 
-`counterfactual_replay` · Recompute a conditional history after changing one event. Difficulty grows with n conditional events.
+`counterfactual_replay`
 
 ```text
-Replace the indicated 1-based event with replacement. Replay from initial. For each event e, add e if the current value is even, otherwise subtract e. Return final integer.
-initial = 2
-events = [2, 5, 4]
-replace_step = 1
-replacement = 11
-Return only a JSON object with one key "answer".
+Start with 2. Process this list from left to right: [2, 5, 4].
+Before each step, check the running value. If it is even, add the next number.
+If it is odd, subtract the next number instead.
+What final integer would you get if you replaced item 1 in the list
+with 11 before starting? Count items from 1.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": 12}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": 12}`
+
+Start at 2 and add 11 to reach 13. Since 13 is odd, subtract 5 to reach 8. Now add 4.
+
+</details>
 
 ### Fault Localization
 
-`fault_localization` · Isolate a faulty component from pass and fail observations. Difficulty grows with n components.
+`fault_localization`
 
 ```text
-Exactly one component is broken. Each [group,failed] is true iff the group contains it. Return its ID.
-components = ["A", "B", "C"]
-tests = [[["A", "B"], true], [["C", "B"], true]]
-Return only a JSON object with one key "answer".
+Exactly one of these components is faulty: A, B, C.
+A group test fails exactly when the faulty component is in the group.
+1. A, B → failed
+2. C, B → failed
+Which component is faulty? Give its ID.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": "B"}`
+<details>
+<summary>Answer and explanation</summary>
 
-### Necessary Vs Sufficient
+`{"answer": "B"}`
 
-`necessary_vs_sufficient` · Classify a proposed condition across possible worlds. Difficulty grows with more possible worlds to inspect.
+The faulty component must belong to both failed groups. Only B does.
+
+</details>
+
+### Necessary vs Sufficient
+
+`necessary_vs_sufficient`
 
 ```text
-All possible [condition,outcome] pairs are listed (1=true). Classify condition for outcome as "necessary", "sufficient", "both" or "neither".
-worlds = [[1, 0], [0, 0], [0, 0], [0, 0], [1, 1], [1, 1]]
-Return only a JSON object with one key "answer".
+Each pair gives [condition, outcome], where 1 means true and 0 means false.
+The list covers every possible case. Some pairs may repeat.
+[[1, 0], [0, 0], [0, 0], [0, 0], [1, 1], [1, 1]]
+The condition is necessary if the outcome cannot occur without it.
+It is sufficient if it always guarantees the outcome. Which applies here?
+Give one string: "necessary", "sufficient", "both" or "neither".
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": "necessary"}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": "necessary"}`
+
+Every case with outcome 1 has condition 1. The pair [1, 0] shows that the condition alone does not guarantee the outcome.
+
+</details>
 
 ### Mental Rotation
 
-`mental_rotation` · Rotate a rectangular character grid. Difficulty grows with n rows by n + 1 columns.
+`mental_rotation`
 
 ```text
-Rotate the grid clockwise as specified. Return an array of row strings, top to bottom.
-grid = ["PHTE", "CRST", "CRIZ"]
-clockwise_degrees = 180
-Return only a JSON object with one key "answer".
+Rotate this grid 180 degrees clockwise. Move each letter with
+its cell and keep the letter upright.
+PHTE
+CRST
+CRIZ
+Give an array of row strings from top to bottom, with no spaces between letters.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": ["ZIRC", "TSRC", "ETHP"]}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": ["ZIRC", "TSRC", "ETHP"]}`
+
+A half turn reverses both row order and letter order within each row. The bottom row CRIZ becomes ZIRC at the top.
+
+</details>
 
 ### Relative Navigation
 
-`relative_navigation` · Track position and orientation after relative movements. Difficulty grows with n turns.
+`relative_navigation`
 
 ```text
-Start at [0,0], N increases y, E increases x. Each move turns 90 degrees L or R then moves signed steps forward. Return [x,y,facing] using N,E,S,W.
-facing = "W"
-moves = [["R", -9], ["L", 3], ["R", -4]]
-Return only a JSON object with one key "answer".
+Start at [0, 0] facing W. East increases x and north increases y.
+Each turn is 90 degrees. Walking backward does not change the direction you face.
+1. Turn right, then walk 9 steps backward.
+2. Turn left, then walk 3 steps forward.
+3. Turn right, then walk 4 steps backward.
+Give your final position and direction as [x, y, direction].
+Use "N", "E", "S" or "W" for the direction.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": [-3, -13, "N"]}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": [-3, -13, "N"]}`
+
+The turns leave you facing north, west and north. Both backward walks go south, for 13 steps in total. The middle walk moves you 3 steps west.
+
+</details>
 
 ### Object Occlusion
 
-`object_occlusion` · Infer which objects remain visible after overlapping layers. Difficulty grows with n layers.
+`object_occlusion`
 
 ```text
-Paint opaque layers in order. Each [ID,start,width] covers width consecutive cells starting at start on an infinite line. Return sorted IDs visible in at least one cell.
-layers = [["B", 0, 2], ["A", 0, 3], ["C", 1, 2]]
-Return only a JSON object with one key "answer".
+Lay opaque strips on a row of numbered cells in the order shown. The width
+includes the starting cell. Each strip hides the cells it covers, counting rightward.
+1. Strip B starts at cell 0 and covers 2 cells.
+2. Strip A starts at cell 0 and covers 3 cells.
+3. Strip C starts at cell 1 and covers 2 cells.
+Which strips are still visible in at least one cell?
+Give an array of their IDs in alphabetical order.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": ["A", "C"]}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": ["A", "C"]}`
+
+A covers all of B. C then hides A at cells 1 and 2, leaving A visible at cell 0.
+
+</details>
 
 ### Spatial Constraint Reconstruction
 
-`spatial_constraint_reconstruction` · Recover a unique seating order from relative offsets. Difficulty grows with n seats.
+`spatial_constraint_reconstruction`
 
 ```text
-Each [a,b,k] means b sits k seats right of a. No gaps. Return the list of IDs from left to right.
-clues = [["C", "B", 1], ["B", "A", 1]]
-Return only a JSON object with one key "answer".
+Everyone named below sits in one row with no empty seats between them.
+1. B sits 1 seat to the right of C.
+2. A sits 1 seat to the right of B.
+Give an array of their IDs from left to right.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": ["C", "B", "A"]}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": ["C", "B", "A"]}`
+
+B is immediately to the right of C, and A is immediately to the right of B.
+
+</details>
 
 ### Bayesian Update
 
-`bayesian_update` · Update the probability of a source after repeated observations. Difficulty grows with n boxes and n − 2 draws.
+`bayesian_update`
 
 ```text
-Pick a box uniformly once. Each box lists [red,blue] counts. Draw with replacement from it. Given observations (R red, B blue), find the probability the first box was picked. Return a reduced fraction string "numerator/denominator".
-boxes = [[7, 1], [6, 4], [1, 5]]
-observations = "R"
-Return only a JSON object with one key "answer".
+Choose one box at random, with each box equally likely. The boxes contain these balls.
+1. 7 red and 1 blue
+2. 6 red and 4 blue
+3. 1 red and 5 blue
+Draw one ball at a time from the chosen box, each ball equally likely.
+Put it back before the next draw. Use the same box throughout.
+Observed colors in order (R for red, B for blue): R
+Given these observations, what is the probability you chose box 1?
+Give the probability as a fraction in lowest terms, written as a string like "2/3".
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": "105/197"}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": "105/197"}`
+
+The three boxes are equally likely at first. Their chances of drawing red are 7/8, 6/10 and 1/6. Divide 7/8 by the sum of those three probabilities to get 105/197.
+
+</details>
 
 ### Expected Utility
 
-`expected_utility` · Choose the action with the highest expected payoff. Difficulty grows with n actions.
+`expected_utility`
 
 ```text
-Each action [p,a,b] pays a with probability p percent and b otherwise. Return the 1-based action with greatest expected payoff, earliest on ties.
-actions = [[29, 32, -9], [65, 43, -2], [81, 19, 0]]
-Return only a JSON object with one key "answer".
+Which option has the highest expected score?
+1. 29% chance of 32 points, otherwise -9 points.
+2. 65% chance of 43 points, otherwise -2 points.
+3. 81% chance of 19 points, otherwise 0 points.
+Give the option number as an integer. In a tie, choose the lowest number.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": 2}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": 2}`
+
+The expected scores are 2.89, 27.25 and 15.39 points. Option 2 has the highest average payoff.
+
+</details>
 
 ### Sampling Without Replacement
 
-`sampling_without_replacement` · Compute an exact count probability without replacement. Difficulty grows with n draws.
+`sampling_without_replacement`
 
 ```text
-Draw uniformly without replacement. Find the probability of exactly wanted red balls. Return a reduced fraction string "numerator/denominator".
-red = 5
-blue = 7
-draws = 3
-wanted = 1
-Return only a JSON object with one key "answer".
+A bag contains 5 red balls and 7 blue balls.
+You draw 3 balls at random without putting any back.
+What is the probability of drawing exactly 1 red ball?
+Give the probability as a fraction in lowest terms, written as a string like "2/3".
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": "21/44"}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": "21/44"}`
+
+There are 5 ways to choose the red ball and 21 ways to choose two of the seven blue balls. Of the 220 possible groups of three, 105 qualify. The fraction reduces to 21/44.
+
+</details>
 
 ### Evidence Sufficiency
 
-`evidence_sufficiency` · Decide whether partial evidence establishes a threshold claim. Difficulty grows with n known bits and 2–5 unknowns.
+`evidence_sufficiency`
 
 ```text
-Each ? is an independent unknown bit. The claim is that the number of ones reaches or exceeds threshold. Return "true", "false" or "unknown" as a string given the evidence.
-bits = "10??1"
-threshold = 2
-Return only a JSON object with one key "answer".
+Each ? in "10??1" can independently be 0 or 1.
+Claim: The number of 1s in the completed string is at least 2.
+Give the string "true" if every completion satisfies the claim, "false" if none
+does, or "unknown" if it depends on the missing bits.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": "true"}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": "true"}`
+
+Two 1s are already visible. Even if both missing bits are 0, the claim holds. The prompt asks for the string `"true"`.
+
+</details>
 
 ### First Incorrect Step
 
-`first_incorrect_step` · Locate the first invalid arithmetic transition. Difficulty grows with n reported steps.
+`first_incorrect_step`
 
 ```text
-Each [operation,y,reported] applies to the prior reported x or initial. Return the 1-based first incorrect step.
-initial = 4
-trace = [["add", 2, 6], ["subtract", 1, 5], ["add", 3, 9]]
-Return only a JSON object with one key "answer".
+Someone started with 4 and recorded a result after each step.
+1. Add 2 → 6
+2. Subtract 1 → 5
+3. Add 3 → 9
+Check each operation against the previous recorded value.
+Give the number of the first step with an incorrect result.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": 3}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": 3}`
+
+The first two results, 6 and 5, are correct. Adding 3 to 5 gives 8, but the third step reports 9.
+
+</details>
 
 ### Answer Verification
 
-`answer_verification` · Independently verify a proposed calculation. Difficulty grows with n operations.
+`answer_verification`
 
 ```text
-Apply [operation,y] to the running x from initial. Return a boolean indicating whether proposed equals the final value. Reverse subtract means y minus x.
-initial = 2
-operations = [["subtract", 1], ["reverse subtract", 8], ["reverse subtract", 3]]
-proposed = -4
-Return only a JSON object with one key "answer".
+Start with 2 and apply these operations in order.
+1. Subtract 1
+2. Subtract the current value from 8
+3. Subtract the current value from 3
+Is the final value -4?
+Use true or false as the value, without quotation marks.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": true}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": true}`
+
+The values are 2 − 1 = 1, then 8 − 1 = 7, then 3 − 7 = −4. The proposed value is correct.
+
+</details>
 
 ### Contradiction Detection
 
-`contradiction_detection` · Find a smallest inconsistent subset of logical statements. Difficulty grows with n propositions with extra implications.
+`contradiction_detection`
 
 ```text
-Single [A] asserts A, [!A] asserts its negation, [A,B] means A implies B. Return sorted 1-based indices of a smallest inconsistent subset, lexicographically first on ties.
-statements = [["C", "B"], ["B", "C"], ["!A"], ["C", "A"], ["B"]]
-Return only a JSON object with one key "answer".
+Each letter stands for a claim that can be true or false.
+1. If C is true, then B is true.
+2. If B is true, then C is true.
+3. A is false.
+4. If C is true, then A is true.
+5. B is true.
+Find the smallest group of statements that cannot all be true at once.
+Give an array of their statement numbers in ascending order. If groups tie,
+choose the list with the smaller number at the first difference.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": [2, 3, 4, 5]}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": [2, 3, 4, 5]}`
+
+Statement 5 makes B true. Statements 2 and 4 then force C and A to be true, contradicting statement 3. Removing any one of those four breaks the contradiction.
+
+</details>
 
 ### Minimal Missing Information
 
-`minimal_missing_information` · Find the fewest facts needed to prove a weighted threshold. Difficulty grows with 2–5 weighted unknowns.
+`minimal_missing_information`
 
 ```text
-Known ones contribute one each. Unknown bits (?) contribute their respective weights in order if one, zero otherwise. How few unknown bits, if revealed as ones, would guarantee a total at least threshold? Return an integer.
-bits = "10?0?"
-threshold = 6
-weights = [4, 8]
-Return only a JSON object with one key "answer".
+In "10?0?", each visible 1 scores one point. A 0 scores nothing.
+The missing bits (?) have these weights from left to right: [4, 8].
+A missing bit scores its weight if it is 1 and zero if it is 0.
+You can choose which missing bits to reveal. Suppose each chosen bit turns out
+to be 1. What is the minimum number of bits you need to reveal to score at least 6,
+even if every remaining bit is 0? Give the count as an integer.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": 1}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": 1}`
+
+The visible 1 gives one point. Revealing the second missing bit as 1 adds eight more, enough to reach six even if the other missing bit is 0.
+
+</details>
 
 ### False Belief Tracking
 
-`false_belief_tracking` · Track an absent observer's belief about an object. Difficulty grows with n moves and n observers.
+`false_belief_tracking`
 
 ```text
-Everyone sees the key at initial. Each [new location,witnesses] moves it. Only witnesses update their beliefs. Return [believed location for person,actual location].
-initial = "Z"
-events = [["A", ["A"]], ["B", ["A", "C"]], ["C", ["A", "B"]]]
-person = "C"
-Return only a JSON object with one key "answer".
+Everyone saw the key in box Z. Only witnesses see each move.
+Everyone else still believes the key is in the last box they saw it in.
+1. The key moves to box A. Witnesses: A.
+2. The key moves to box B. Witnesses: A, C.
+3. The key moves to box C. Witnesses: A, B.
+Where does person C think the key is, and where is it really?
+Give an array of two box IDs, believed location first and actual location second.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": ["B", "C"]}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": ["B", "C"]}`
+
+Person C saw the key move to box B but missed the last move to box C. Their belief and the actual location differ.
+
+</details>
 
 ### Information Visibility
 
-`information_visibility` · Track which messages each person received. Difficulty grows with n messages and n recipients in the pool.
+`information_visibility`
 
 ```text
-Everyone received initial. Each [message,recipients] sends a new message. Return all message IDs received by person in order including initial.
-initial = "Z"
-events = [["C", ["C", "A"]], ["A", ["A"]], ["B", ["C"]]]
-person = "B"
-Return only a JSON object with one key "answer".
+Everyone received message Z first. Later messages went only to the people listed.
+1. Message C → recipients ["C", "A"]
+2. Message A → recipients ["A"]
+3. Message B → recipients ["C"]
+Which messages did person B receive?
+Give an array of message IDs in delivery order, including the first message.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": ["Z"]}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": ["Z"]}`
+
+Person B received the initial broadcast. The later message named B went to person C, so B received no further messages.
+
+</details>
 
 ### Novel Instruction Set
 
-`novel_instruction_set` · Execute a freshly defined register language. Difficulty grows with n instructions and 2–4 opcodes.
+`novel_instruction_set`
 
 ```text
-Each [instruction,y] updates register x from initial according to instructions. Return final integer. Reverse subtract means y minus x.
-initial = 2
-instructions = {"U": "multiply", "M": "reverse subtract"}
-program = [["M", 1], ["U", 1], ["M", 7]]
-Return only a JSON object with one key "answer".
+A calculator starts at 2. Each instruction applies an operation to the
+current value using the number after the letter.
+U n → Multiply by n.
+M n → Subtract the current value from n.
+Run these instructions in order.
+1. M 1
+2. U 1
+3. M 7
+Give the final integer.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": 8}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": 8}`
+
+The first instruction gives 1 − 2 = −1. Multiplying by 1 leaves −1, so the last instruction gives 7 − (−1) = 8.
+
+</details>
 
 ### Few Shot Rule Transfer
 
-`few_shot_rule_transfer` · Transfer a demonstrated symbol mapping to a longer sequence. Difficulty grows with n symbols and 2n substitutions.
+`few_shot_rule_transfer`
 
 ```text
-Apply the demonstrated substitution independently to each character of query. Return a string.
-examples = [["B", "D"], ["C", "J"], ["A", "B"]]
-query = "BCBBBC"
-Return only a JSON object with one key "answer".
+Replace each letter in "BCBBBC" using this key.
+B → D, C → J, A → B
+Replace each original letter exactly once. Keep the letters in their original order.
+Give the resulting string.
+Return only a JSON object with one key, "answer".
 ```
 
-Expected `{"answer": "DJDDDJ"}`
+<details>
+<summary>Answer and explanation</summary>
+
+`{"answer": "DJDDDJ"}`
+
+Each B becomes D and each C becomes J. The six letters translate to D, J, D, D, D, J.
+
+</details>

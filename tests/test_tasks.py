@@ -1,9 +1,30 @@
 import json
+from pathlib import Path
+import re
 import unittest
 from quick_bench.tasks import TASK_NAMES, make_case, prompt, reference, verify
 
 
 class TaskTests(unittest.TestCase):
+    def test_catalog_matches_the_runner(self):
+        docs = (Path(__file__).resolve().parents[1] / "TASKS.md").read_text()
+        examples = re.findall(
+            r"^`(\w+)`\n\n```text\n(.*?)\n```\n\n<details>\n"
+            r"<summary>Answer and explanation</summary>\n\n(.*?)\n\n",
+            docs, re.MULTILINE | re.DOTALL,
+        )
+        self.assertEqual([task for task, _, _ in examples], list(TASK_NAMES))
+        for task, question, answer in examples:
+            with self.subTest(task=task):
+                case = make_case(task, 0)
+                self.assertEqual(question, prompt(task, case))
+                if task == "multilingual_cycle":
+                    sentence = docs.split("One possible sentence is\n\n`")[1].split("`")[0]
+                    self.assertTrue(verify(task, case, sentence)["format_pass"])
+                else:
+                    reply = answer if answer.startswith("```json") else answer.strip("`")
+                    self.assertTrue(verify(task, case, reply)["passed"])
+
     def test_all_cases_have_valid_reference_and_prompt(self):
         for task in TASK_NAMES:
             for i in range(12):

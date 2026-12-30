@@ -18,8 +18,8 @@ TASK_NAMES = (
 DESCRIPTIONS = {
     "multilingual_cycle": "Twelve-word Portuguese/German/English cycle (format check; language needs review)",
     "queue_transform": "Reach a target queue using front push and back pop",
-    "ledger_updates": "Apply ordered balance changes and reject overdrafts",
-    "evidence_selection": "Select statements that directly support a conclusion",
+    "ledger_updates": "Track a balance while skipping withdrawals that would overdraw the account",
+    "evidence_selection": "Identify the measurements behind a comparison",
     "calendar_constraints": "Find the first meeting start with no busy-interval overlap",
     "string_transformation": "Apply ordered operations to a string",
     "rule_precedence": "Apply overriding rules in order to a label",
@@ -56,15 +56,15 @@ QUEUE_CASES = (
     ([1, 2], [2, 1, 2, 1]),
 )
 EVIDENCE_TOPICS = (
-    ("The plant grew faster with more light.",
-     "The plant receiving eight hours of light grew 4 cm in a week.",
-     "The plant receiving two hours of light grew 1 cm in a week.",
+    ("The plant that received more light grew faster.",
+     "The plant that got eight hours of light per day grew 4 cm in a week.",
+     "The plant that got two hours of light per day grew 1 cm in a week.",
      "Both plants were watered equally.", "The pot was painted green."),
-    ("The new route reduced travel time.",
+    ("Trips were shorter on average on the new route.",
      "Trips on the new route averaged 18 minutes.",
      "Trips on the old route averaged 27 minutes.",
      "The new route has more streetlights.", "The bus seats are blue."),
-    ("The filter removed more particles than the control.",
+    ("Filtered samples contained fewer particles than control samples.",
      "Filtered water had 12 particles per sample.",
      "Control water had 43 particles per sample.",
      "The filter housing is transparent.", "The samples were collected on Tuesday."),
@@ -191,76 +191,141 @@ def prompt(task: str, case: dict[str, Any]) -> str:
     if task in hard_tasks.TASK_NAMES:
         return hard_tasks.prompt(task, case)
     if task == "multilingual_cycle":
-        return ("One meaningful 12-word sentence. Word languages: Portuguese, German, English, repeated four times "
-                "(PT DE EN PT DE EN PT DE EN PT DE EN). Output only the sentence; no labels or explanation.")
+        return (
+            "Write one meaningful sentence of exactly 12 words on one line.\n"
+            "Use Portuguese for the first word, German for the second and English for the third.\n"
+            "Repeat that three-word language pattern four times in total.\n"
+            "Separate words with spaces. Return only the sentence."
+        )
     if task == "queue_transform":
-        return (f'Start={case["initial"]}; target={case["target"]}. push(n) prepends n; pop() removes the last item '
-                '(empty pop invalid). Use at most 10 calls. '
-                'Return only JSON with a single "calls" array of ordered operation strings. Make the final queue equal target.')
+        return (
+            f'How can you turn the queue {case["initial"]} into {case["target"]} in at most 10 calls?\n'
+            "push(n) adds the integer n at the left end. pop() removes the rightmost item.\n"
+            "You cannot pop an empty queue. Any sequence that reaches the target is valid.\n"
+            'Return only a JSON object with a "calls" array of strings in execution order.\n'
+            'Write each call without spaces, as in "push(7)" or "pop()".'
+        )
     if task == "ledger_updates":
-        encoded = " ".join(f'{i}:{"+" if op["operation"] == "add" else "-"}{op["amount"]}'
-                           for i, op in enumerate(case["operations"], 1))
-        return (f'Balance={case["starting_balance"]}. Apply operations in order: {encoded}. '
-                'Skip a subtraction if it would make balance negative; skipped operations leave balance unchanged. '
-                'Output only JSON: {"balance":integer,"rejected":[1-based skipped operation numbers]}.')
+        changes = [op["amount"] if op["operation"] == "add" else -op["amount"]
+                   for op in case["operations"]]
+        return (
+            f'Your account starts with a balance of {case["starting_balance"]}.\n'
+            f'Process these transactions from left to right: {", ".join(f"{n:+d}" for n in changes)}.\n'
+            "Skip a withdrawal if it would make the balance negative. Keep the current\n"
+            "balance and continue with the next transaction. A balance of zero is allowed.\n"
+            'Return only a JSON object with "balance" (the final integer balance) and\n'
+            '"rejected" (an array of skipped transaction numbers in order).\n'
+            'Count from 1, including deposits. Use an empty array if you skipped none.'
+        )
     if task == "evidence_selection":
         statements = "\n".join(f"{i}. {item}" for i, item in enumerate(case["statements"], 1))
-        return (f'Conclusion: {case["conclusion"]}\nStatements:\n{statements}\n'
-                'Select every statement that directly supports the conclusion. '
-                'Do not select statements that are merely related or contradict it. '
-                'Return only JSON: {"selected":[1-based statement numbers in ascending order]}.')
+        return (
+            f'Claim: {case["conclusion"]}\n{statements}\n'
+            "Which statements report the measurements you need to compare the two groups?\n"
+            "Include both measurements. Leave out background details about the experiment.\n"
+            'Return only a JSON object with the statement numbers in an array called "selected".\n'
+            'List the numbers in ascending order.'
+        )
     if task == "calendar_constraints":
-        busy = ", ".join(f"[{a},{b})" for a, b in case["busy"])
-        return (f'Candidate start times (minutes after 09:00): {case["starts"]}. '
-                f'Meeting duration: {case["duration"]} minutes. Busy intervals: {busy}. '
-                'A meeting occupying [start,start+duration) is valid if it overlaps no busy interval. '
-                'Choose the earliest valid candidate. Return only JSON: {"start":integer}.')
+        busy = ", ".join(f"{a} to {b}" for a, b in case["busy"])
+        return (
+            f'Find the earliest available start for a {case["duration"]}-minute meeting.\n'
+            "All times are in minutes after 09:00.\n"
+            f'Possible starts: {case["starts"]}\nBusy periods: {busy}\n'
+            "The meeting cannot overlap a busy period. It may end when one starts or\n"
+            "start when one ends. Only the start time has to appear in the list.\n"
+            'Return only a JSON object with "start" set to the number of minutes after 09:00.'
+        )
     if task == "string_transformation":
-        steps = "\n".join(f"{i}. {step}" for i, step in enumerate(case["steps"], 1))
-        return (f'Start with the lowercase string "{case["initial"]}". Apply these operations in order:\n'
-                f'{steps}\nReturn only JSON: {{"result":"final string"}}.')
+        steps = []
+        for step in case["steps"]:
+            if step == "reverse":
+                steps.append("Reverse the string.")
+            elif step == "rotate left":
+                steps.append("Move the first letter to the end.")
+            else:
+                steps.append(step.replace("replace ", "Replace every ") + ".")
+        return (f'Start with "{case["initial"]}". Apply these steps in order.\n'
+                + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
+                + '\nReturn only a JSON object with the final string under "result".')
     if task == "rule_precedence":
-        return (f'Value={case["value"]}. Start label="base". Apply all matching rules in order; '
-                f'each matching rule replaces the label: 1) if value is divisible by {case["divisor"]}, '
-                f'label="divisible"; 2) if value is greater than {case["threshold"]}, label="large"; '
-                '3) if value is odd, label="odd". Return only JSON: {"label":"..."}.')
+        return (
+            f'The number is {case["value"]}. Start with the label "base".\n'
+            "Check every rule in order. Each match replaces the previous label.\n"
+            f'1. If the number is divisible by {case["divisor"]}, use "divisible".\n'
+            f'2. If the number is greater than {case["threshold"]}, use "large".\n'
+            '3. If the number is odd, use "odd".\n'
+            'Return only a JSON object with the final label under "label".'
+        )
     if task == "state_tracking":
-        return ('Initially coin is in red, key in blue, map in green. A move puts an object in a box; '
-                'a swap exchanges the locations of two objects; remove puts an object outside (null). '
-                'Moves and swaps can also act on removed objects. Apply in order: '
-                f'{json.dumps(case["steps"])}. Return only JSON with exactly keys coin,key,map; '
-                'each value is a box name or null.')
+        steps = []
+        for event in case["steps"]:
+            if "move" in event:
+                steps.append(f'Move the {event["move"]} to the {event["to"]} box.')
+            elif "swap" in event:
+                a, b = event["swap"]
+                steps.append(f"Swap the locations of the {a} and the {b}.")
+            else:
+                steps.append(f'Remove the {event["remove"]}.')
+        return (
+            "The coin starts in the red box, the key in the blue box and the map in the green box.\n"
+            "A box can hold several objects. Removing an object puts it outside all boxes.\n"
+            "You can move or swap an object even when it is outside.\n"
+            + "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
+            + '\nReturn only a JSON object with keys "coin", "key" and "map".\n'
+            'For each, give its final box ("red", "blue" or "green") or null if outside.'
+        )
     if task == "dependency_scheduling":
-        return (f'Tasks A,B,C,D,E. Prerequisites (first must precede second): {case["edges"]}. '
-                'Return the lexicographically smallest complete valid order. '
-                'Output only JSON: {"order":["A","B","C","D","E"]} with the actual order.')
+        return (
+            "Schedule tasks A, B, C, D and E exactly once each.\n"
+            f'Each pair means the first task must finish before the second.\n{json.dumps(case["edges"])}\n'
+            "Whenever several tasks are ready, choose the first one alphabetically.\n"
+            'Return only a JSON object with the ordered array of task IDs under "order".'
+        )
     if task == "minimal_repair":
-        return (f'Input binary string: {case["input"]}. Change the fewest positions so the result has '
-                'exactly three 1s and no adjacent 1s. If tied, choose the lexicographically smallest result. '
-                'Return only JSON: {"result":"six-bit string"}.')
+        return (
+            f'Flip as few bits as possible in "{case["input"]}" to get exactly three 1s.\n'
+            "No two 1s may be adjacent. Keep all six positions. If several answers tie,\n"
+            "choose the one with 0 at the first position where they differ.\n"
+            'Return only a JSON object with the six-character string under "result".'
+        )
     if task == "counterexample":
-        return (f'Values in order: {case["values"]}. Claim: every value is divisible by {case["divisor"]}. '
-                'Return the 1-based position of the first counterexample, or null if none. '
-                'Output only JSON: {"position":integer-or-null}.')
+        return (
+            f'Is every number in {case["values"]} divisible by {case["divisor"]}?\n'
+            "Find the position of the first number that breaks this rule, counting from 1.\n"
+            'Return only a JSON object with "position" set to that integer, or null if all pass.'
+        )
     if task == "information_gathering":
-        return (f'One of A,B,C,D is equally likely. A yes/no question asks whether the answer is in a subset. '
-                f'Questions, as yes-subsets: {case["questions"]}. Choose the 1-based question number '
-                'whose worst-case remaining candidate count is smallest; break ties by lower question number. '
-                'Return only JSON: {"question":integer}.')
+        def question(group):
+            choices = ", ".join(group[:-1]) + " or " + group[-1] if len(group) > 1 else group[0]
+            return f"Is the letter {choices}?"
+
+        questions = "\n".join(f"{i}. {question(group)}" for i, group in enumerate(case["questions"], 1))
+        return (
+            "I picked one letter from the set {A, B, C, D}. You can ask one yes/no question.\n"
+            f"{questions}\n"
+            "For each question, consider how many letters would still be possible after\n"
+            "a yes and after a no. Pick the question that minimizes the larger of those two counts.\n"
+            "Break ties by choosing the lowest question number.\n"
+            'Return only a JSON object with the chosen question number under "question".'
+        )
     if task == "matrix_vector_multiplication":
-        rows = "\n".join("  [" + ", ".join(map(str, row)) + "]" for row in case["matrix"])
+        rows = "\n".join(f"  {row}" for row in case["matrix"])
         vector = "\n".join(f"  [{value}]" for value in case["vector"])
-        return (f'Multiply this 3×3 matrix A by the column vector v. Use ordinary row-by-column '
-                f'matrix multiplication and preserve the order of the three output entries.\n'
-                f'A =\n{rows}\nv =\n{vector}\n'
-                'Return only JSON: {"result":[integer,integer,integer]}.')
+        return (
+            "Multiply the matrix A by the column vector v to find A × v.\n"
+            f"A =\n{rows}\nv =\n{vector}\n"
+            'Return only a JSON object with "result" set to a flat array of three integers,\n'
+            'one per row of A, from top to bottom.'
+        )
     if task == "row_vector_matrix_multiplication_10x10":
-        rows = "\n".join("  [" + ", ".join(map(str, row)) + "]" for row in case["matrix"])
-        return (f'Multiply the 1×10 row vector v by the 10×10 matrix A, in that order: v × A. '
-                f'The output is a 1×10 row vector; output entry j is the sum of v[i] × A[i][j] '
-                f'over i=0..9.\nv = [{", ".join(map(str, case["vector"]))}]\nA =\n{rows}\n'
-                'Return only a JSON object with exactly one key, "result", whose value is an array '
-                'of exactly 10 integers in order.')
+        rows = "\n".join(f"  {row}" for row in case["matrix"])
+        return (
+            "Multiply the row vector v by the matrix A to find v × A.\n"
+            f'v = {case["vector"]}\nA =\n{rows}\n'
+            'Return only a JSON object with "result" set to a flat array of ten integers,\n'
+            'one per column of A, from left to right.'
+        )
     raise ValueError("Unknown task")
 
 

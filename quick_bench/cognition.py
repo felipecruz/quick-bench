@@ -12,9 +12,9 @@ from .workflows import LEVELS
 
 DESCRIPTIONS = {
     "hidden_transformation": "Infer a positional permutation and apply it to a new string.",
-    "symbolic_operator_discovery": "Infer a binary operator from examples and fold left.",
+    "symbolic_operator_discovery": "Work out what a symbol means and use it in a calculation.",
     "odd_one_out": "Identify the only word with a different repeated-letter pattern.",
-    "artificial_grammar": "Infer which grammar accepts unseen strings.",
+    "artificial_grammar": "Find the rule that separates accepted strings from rejected ones.",
     "causal_intervention": "Propagate a forced value through a chain of equations.",
     "counterfactual_replay": "Recompute a conditional history after changing one event.",
     "fault_localization": "Isolate a faulty component from pass and fail observations.",
@@ -44,10 +44,10 @@ OPS = {
     "reverse subtract": lambda x, y: y - x,
 }
 GRAMMARS = (
-    "equal blocks A^n B^n",
-    "alternating (AB)^n",
-    "any A^n B^m",
-    "balanced parentheses with A=open, B=close",
+    "One or more As followed by exactly as many Bs.",
+    "One or more copies of AB in a row.",
+    "One or more As followed by one or more Bs, with any counts.",
+    "Equal numbers of As and Bs, with no more Bs than As at any point.",
 )
 
 
@@ -91,11 +91,9 @@ def make_case(task, index, seed=0):
             "examples": [[s, "".join(s[i] for i in order)] for s in examples],
             "query": word(n),
         }
-        rule = "Each output permutes input positions the same way. Transform query."
     elif task == "symbolic_operator_discovery":
         op = r.choice(list(OPS.values()))
         d = {"examples": [[2, 5, op(2, 5)], [7, 3, op(7, 3)]], "values": numbers()}
-        rule = "Each [x,y,z] uses the same z=x+y, x-y, y-x or x*y. Combine values left to right."
     elif task == "odd_one_out":
         words = [
             first + "".join(r.sample(ABC.replace(first, ""), n - 1))
@@ -108,7 +106,6 @@ def make_case(task, index, seed=0):
                 words[i] = s[:b] + s[a] + s[b + 1 :]
         r.shuffle(words)
         d = {"words": words}
-        rule = "Which word differs in its pattern of equal character positions? Return the word."
     elif task == "artificial_grammar":
         k = r.randrange(4)
         samples = ["AB", "AABB", "ABAB", "ABB", "AABABB"]
@@ -125,7 +122,6 @@ def make_case(task, index, seed=0):
             "examples": [[s, accepts(k, s)] for s in samples],
             "queries": queries,
         }
-        rule = "Exactly one grammar fits the examples (n,m positive). Return booleans for queries in order."
     elif task == "causal_intervention":
         d = {
             "initial": r.randint(1, 8),
@@ -133,7 +129,6 @@ def make_case(task, index, seed=0):
             "force_step": r.randint(1, 2),
             "force_value": r.randint(10, 18),
         }
-        rule = "Each equation [operation,y] takes the preceding value as x. Replace the indicated 1-based output with force_value. Return the final integer."
     elif task == "counterfactual_replay":
         d = {
             "initial": r.randint(1, 7),
@@ -141,7 +136,6 @@ def make_case(task, index, seed=0):
             "replace_step": v + 1,
             "replacement": r.randint(10, 20),
         }
-        rule = "Replace the indicated 1-based event with replacement. Replay from initial. For each event e, add e if the current value is even, otherwise subtract e. Return final integer."
     elif task == "fault_localization":
         bad = r.choice(ids)
         tests = []
@@ -150,46 +144,38 @@ def make_case(task, index, seed=0):
             tests.append([group, bad in group])
         r.shuffle(tests)
         d = {"components": sorted(ids), "tests": tests}
-        rule = "Exactly one component is broken. Each [group,failed] is true iff the group contains it. Return its ID."
     elif task == "necessary_vs_sufficient":
         worlds = [[1, 1], [0, 0]] + [r.choice([[0, 0], [1, 1]]) for _ in range(n)]
         worlds += [[[1, 0]], [[0, 1]], [[1, 0], [0, 1]], []][(v + level) % 4]
         r.shuffle(worlds)
         d = {"worlds": worlds}
-        rule = 'All possible [condition,outcome] pairs are listed (1=true). Classify condition for outcome as "necessary", "sufficient", "both" or "neither".'
     elif task == "mental_rotation":
         d = {
             "grid": [word(n + 1) for _ in ids],
             "clockwise_degrees": r.choice([90, 180, 270]),
         }
-        rule = "Rotate the grid clockwise as specified. Return an array of row strings, top to bottom."
     elif task == "relative_navigation":
         d = {
             "facing": r.choice("NESW"),
             "moves": [[r.choice("LR"), r.choice([-1, 1]) * k] for k in numbers()],
         }
-        rule = "Start at [0,0], N increases y, E increases x. Each move turns 90 degrees L or R then moves signed steps forward. Return [x,y,facing] using N,E,S,W."
     elif task == "object_occlusion":
         d = {"layers": [[i, r.randrange(n), r.randint(1, n)] for i in ids]}
-        rule = "Paint opaque layers in order. Each [ID,start,width] covers width consecutive cells starting at start on an infinite line. Return sorted IDs visible in at least one cell."
     elif task == "spatial_constraint_reconstruction":
         clues = [[ids[i], ids[j], j - i] for j in range(1, n) for i in [r.randrange(j)]]
         r.shuffle(clues)
         d = {"clues": clues}
-        rule = "Each [a,b,k] means b sits k seats right of a. No gaps. Return the list of IDs from left to right."
     elif task == "bayesian_update":
         d = {
             "boxes": [[a, b] for a, b in zip(numbers(), numbers())],
             "observations": "".join(r.choices("RB", k=n - 2)),
         }
-        rule = "Pick a box uniformly once. Each box lists [red,blue] counts. Draw with replacement from it. Given observations (R red, B blue), find the probability the first box was picked."
     elif task == "expected_utility":
         d = {
             "actions": [
                 [r.randint(1, 99), r.randint(10, 50), -r.randint(0, 10)] for _ in ids
             ]
         }
-        rule = "Each action [p,a,b] pays a with probability p percent and b otherwise. Return the 1-based action with greatest expected payoff, earliest on ties."
     elif task == "sampling_without_replacement":
         d = {
             "red": n + r.randint(0, 6),
@@ -197,7 +183,6 @@ def make_case(task, index, seed=0):
             "draws": n,
             "wanted": r.randint(1, n - 1),
         }
-        rule = "Draw uniformly without replacement. Find the probability of exactly wanted red balls."
     elif task in ("evidence_sufficiency", "minimal_missing_information"):
         bits = [r.choice("01") for _ in ids] + ["?"] * (level + 2)
         r.shuffle(bits)
@@ -205,15 +190,9 @@ def make_case(task, index, seed=0):
         threshold = [low, low + bits.count("?") + 1, low + 1][(level + v) % 3]
 
         d = {"bits": "".join(bits), "threshold": threshold}
-        rule = "Each ? is an independent unknown bit. The claim is that the number of ones reaches or exceeds threshold. "
         if task == "minimal_missing_information":
             weights = [r.randint(1, 9) for _ in range(bits.count("?"))]
             d.update(weights=weights, threshold=low + r.randint(1, sum(weights)))
-            rule = "Known ones contribute one each. Unknown bits (?) contribute their respective weights in order if one, zero otherwise. How few unknown bits, if revealed as ones, would guarantee a total at least threshold? Return an integer."
-        else:
-            rule += (
-                'Return "true", "false" or "unknown" as a string given the evidence.'
-            )
     elif task in ("first_incorrect_step", "answer_verification"):
         start = r.randint(1, 8)
         ops = steps()
@@ -225,14 +204,12 @@ def make_case(task, index, seed=0):
                 x = OPS[op](x, k) + (i == bad)
                 trace.append([op, k, x])
             d = {"initial": start, "trace": trace}
-            rule = "Each [operation,y,reported] applies to the prior reported x or initial. Return the 1-based first incorrect step."
         else:
             d = {
                 "initial": start,
                 "operations": ops,
                 "proposed": apply_steps(start, ops) + (1 if index % 2 else 0),
             }
-            rule = "Apply [operation,y] to the running x from initial. Return a boolean indicating whether proposed equals the final value."
     elif task == "contradiction_detection":
         clauses = (
             [[ids[0]]]
@@ -242,7 +219,6 @@ def make_case(task, index, seed=0):
         clauses.extend([[ids[i], ids[i - 1]] for i in range(1, n, 2)])
         r.shuffle(clauses)
         d = {"statements": clauses}
-        rule = "Single [A] asserts A, [!A] asserts its negation, [A,B] means A implies B. Return sorted 1-based indices of a smallest inconsistent subset, lexicographically first on ties."
     elif task in ("false_belief_tracking", "information_visibility"):
         d = {
             "initial": "Z",
@@ -251,9 +227,6 @@ def make_case(task, index, seed=0):
         }
         if task == "false_belief_tracking":
             d["person"] = r.choice(sorted(set(ids) - set(d["events"][-1][1])))
-            rule = "Everyone sees the key at initial. Each [new location,witnesses] moves it. Only witnesses update their beliefs. Return [believed location for person,actual location]."
-        else:
-            rule = "Everyone received initial. Each [message,recipients] sends a new message. Return all message IDs received by person in order including initial."
     elif task == "novel_instruction_set":
         codes = r.sample(list(ABC), min(4, level + 2))
         d = {
@@ -261,34 +234,232 @@ def make_case(task, index, seed=0):
             "instructions": dict(zip(codes, r.sample(list(OPS), len(codes)))),
             "program": [[r.choice(codes), k] for k in numbers()],
         }
-        rule = "Each [instruction,y] updates register x from initial according to instructions. Return final integer."
     elif task == "few_shot_rule_transfer":
         mapping = dict(zip(ids, r.sample(list(ABC), n)))
         d = {
             "examples": [[x, mapping[x]] for x in ids],
             "query": "".join(r.choices(ids, k=2 * n)),
         }
-        rule = "Apply the demonstrated substitution independently to each character of query. Return a string."
     else:
         raise ValueError(task)
-    if task in ("sampling_without_replacement", "bayesian_update"):
-        rule += ' Return a reduced fraction string "numerator/denominator".'
-    if "reverse subtract" in str(d):
-        rule += " Reverse subtract means y minus x."
     return {
         "id": index,
         "difficulty": LEVELS[level],
         "seed": seed,
-        "rule": rule,
         "input": d,
     }
 
 
+def _problem(task, d):
+    def lines(items):
+        return "\n".join(f"{i}. {item}" for i, item in enumerate(items, 1))
+
+    def instruction(op, n):
+        if op == "reverse subtract":
+            return f"Subtract the current value from {n}"
+        if op == "multiply":
+            return f"Multiply by {n}"
+        return f"{op.capitalize()} {n}"
+
+    def calculation(steps):
+        return lines(instruction(op, n) for op, n in steps)
+
+    if task == "hidden_transformation":
+        examples = "\n".join(f"{x} → {y}" for x, y in d["examples"])
+        return (
+            "Someone rearranged the letters in each input using the same order of positions.\n"
+            f'{examples}\nHow would they rearrange "{d["query"]}"? Give the resulting string.'
+        )
+    if task == "symbolic_operator_discovery":
+        examples = "\n".join(f"{x} ★ {y} = {z}" for x, y, z in d["examples"])
+        expression = " ★ ".join(map(str, d["values"]))
+        return (
+            "For any two numbers x and y, x ★ y always means one of these four operations:\n"
+            f"x + y, x − y, y − x or x × y. Here are two examples.\n{examples}\n"
+            f"Evaluate {expression} from left to right, using each result as the next left operand.\n"
+            "Give the final integer."
+        )
+    if task == "odd_one_out":
+        return (
+            "All but one of these strings repeat letters in the same positions.\n"
+            f'{", ".join(d["words"])}\nWhich string has a different pattern? Give the string itself.'
+        )
+    if task == "artificial_grammar":
+        examples = "\n".join(f"{s} → {'accepted' if ok else 'rejected'}" for s, ok in d["examples"])
+        return (
+            "Exactly one of these rules explains which strings are accepted.\n"
+            f'{lines(d["choices"])}\n\nExamples\n{examples}\n\n'
+            f'Strings to check\n{lines(d["queries"])}\n'
+            "Give an array of booleans in that order. Use true for accepted and false for rejected."
+        )
+    if task == "causal_intervention":
+        return (
+            f'Start with {d["initial"]} and update the running value in order.\n'
+            f'{calculation(d["equations"])}\n'
+            f'Replace the result of step {d["force_step"]} with {d["force_value"]}.\n'
+            "Continue from that value with the next step. What is the final integer?"
+        )
+    if task == "counterfactual_replay":
+        return (
+            f'Start with {d["initial"]}. Process this list from left to right: {d["events"]}.\n'
+            "Before each step, check the running value. If it is even, add the next number.\n"
+            "If it is odd, subtract the next number instead.\n"
+            f'What final integer would you get if you replaced item {d["replace_step"]} in the list\n'
+            f'with {d["replacement"]} before starting? Count items from 1.'
+        )
+    if task == "fault_localization":
+        tests = lines(f"{', '.join(group)} → {'failed' if failed else 'passed'}"
+                      for group, failed in d["tests"])
+        return (
+            f'Exactly one of these components is faulty: {", ".join(d["components"])}.\n'
+            f"A group test fails exactly when the faulty component is in the group.\n{tests}\n"
+            "Which component is faulty? Give its ID."
+        )
+    if task == "necessary_vs_sufficient":
+        return (
+            "Each pair gives [condition, outcome], where 1 means true and 0 means false.\n"
+            "The list covers every possible case. Some pairs may repeat.\n"
+            f'{json.dumps(d["worlds"])}\n'
+            "The condition is necessary if the outcome cannot occur without it.\n"
+            "It is sufficient if it always guarantees the outcome. Which applies here?\n"
+            'Give one string: "necessary", "sufficient", "both" or "neither".'
+        )
+    if task == "mental_rotation":
+        return (
+            f'Rotate this grid {d["clockwise_degrees"]} degrees clockwise. Move each letter with\n'
+            'its cell and keep the letter upright.\n' + "\n".join(d["grid"])
+            + '\nGive an array of row strings from top to bottom, with no spaces between letters.'
+        )
+    if task == "relative_navigation":
+        moves = lines(f"Turn {'left' if side == 'L' else 'right'}, then walk {abs(n)} "
+                      f"{'step' if abs(n) == 1 else 'steps'} {'forward' if n > 0 else 'backward'}."
+                      for side, n in d["moves"])
+        return (
+            f'Start at [0, 0] facing {d["facing"]}. East increases x and north increases y.\n'
+            "Each turn is 90 degrees. Walking backward does not change the direction you face.\n"
+            f"{moves}\nGive your final position and direction as [x, y, direction].\n"
+            'Use "N", "E", "S" or "W" for the direction.'
+        )
+    if task == "object_occlusion":
+        layers = lines(f"Strip {key} starts at cell {start} and covers {width} "
+                       f"{'cell' if width == 1 else 'cells'}." for key, start, width in d["layers"])
+        return (
+            "Lay opaque strips on a row of numbered cells in the order shown. The width\n"
+            "includes the starting cell. Each strip hides the cells it covers, counting rightward.\n"
+            f"{layers}\nWhich strips are still visible in at least one cell?\n"
+            "Give an array of their IDs in alphabetical order."
+        )
+    if task == "spatial_constraint_reconstruction":
+        clues = lines(f"{b} sits {n} {'seat' if n == 1 else 'seats'} to the right of {a}."
+                      for a, b, n in d["clues"])
+        return (
+            "Everyone named below sits in one row with no empty seats between them.\n"
+            f"{clues}\nGive an array of their IDs from left to right."
+        )
+    if task == "bayesian_update":
+        boxes = lines(f"{red} red and {blue} blue" for red, blue in d["boxes"])
+        return (
+            "Choose one box at random, with each box equally likely. The boxes contain these balls.\n"
+            f"{boxes}\nDraw one ball at a time from the chosen box, each ball equally likely.\n"
+            "Put it back before the next draw. Use the same box throughout.\n"
+            f'Observed colors in order (R for red, B for blue): {d["observations"]}\n'
+            "Given these observations, what is the probability you chose box 1?"
+        )
+    if task == "expected_utility":
+        actions = lines(f"{p}% chance of {a} points, otherwise {b} points."
+                        for p, a, b in d["actions"])
+        return (
+            f"Which option has the highest expected score?\n{actions}\n"
+            "Give the option number as an integer. In a tie, choose the lowest number."
+        )
+    if task == "sampling_without_replacement":
+        k = d["wanted"]
+        return (
+            f'A bag contains {d["red"]} red balls and {d["blue"]} blue balls.\n'
+            f'You draw {d["draws"]} balls at random without putting any back.\n'
+            f'What is the probability of drawing exactly {k} red {"ball" if k == 1 else "balls"}?'
+        )
+    if task == "evidence_sufficiency":
+        return (
+            f'Each ? in "{d["bits"]}" can independently be 0 or 1.\n'
+            f'Claim: The number of 1s in the completed string is at least {d["threshold"]}.\n'
+            'Give the string "true" if every completion satisfies the claim, "false" if none\n'
+            'does, or "unknown" if it depends on the missing bits.'
+        )
+    if task == "minimal_missing_information":
+        return (
+            f'In "{d["bits"]}", each visible 1 scores one point. A 0 scores nothing.\n'
+            f'The missing bits (?) have these weights from left to right: {d["weights"]}.\n'
+            "A missing bit scores its weight if it is 1 and zero if it is 0.\n"
+            "You can choose which missing bits to reveal. Suppose each chosen bit turns out\n"
+            f'to be 1. What is the minimum number of bits you need to reveal to score at least {d["threshold"]},\n'
+            "even if every remaining bit is 0? Give the count as an integer."
+        )
+    if task == "first_incorrect_step":
+        trace = lines(f"{instruction(op, y)} → {z}" for op, y, z in d["trace"])
+        return (
+            f'Someone started with {d["initial"]} and recorded a result after each step.\n'
+            f'{trace}\nCheck each operation against the previous recorded value.\n'
+            "Give the number of the first step with an incorrect result."
+        )
+    if task == "answer_verification":
+        return (
+            f'Start with {d["initial"]} and apply these operations in order.\n'
+            f'{calculation(d["operations"])}\nIs the final value {d["proposed"]}?\n'
+            "Use true or false as the value, without quotation marks."
+        )
+    if task == "contradiction_detection":
+        def explain(row):
+            if len(row) == 2:
+                return f"If {row[0]} is true, then {row[1]} is true."
+            return f"{row[0][1:]} is false." if row[0].startswith("!") else f"{row[0]} is true."
+
+        return (
+            "Each letter stands for a claim that can be true or false.\n"
+            f'{lines(explain(row) for row in d["statements"])}\n'
+            "Find the smallest group of statements that cannot all be true at once.\n"
+            "Give an array of their statement numbers in ascending order. If groups tie,\n"
+            "choose the list with the smaller number at the first difference."
+        )
+    if task == "false_belief_tracking":
+        moves = lines(f'The key moves to box {box}. Witnesses: {", ".join(people)}.'
+                      for box, people in d["events"])
+        return (
+            f'Everyone saw the key in box {d["initial"]}. Only witnesses see each move.\n'
+            "Everyone else still believes the key is in the last box they saw it in.\n"
+            f'{moves}\nWhere does person {d["person"]} think the key is, and where is it really?\n'
+            "Give an array of two box IDs, believed location first and actual location second."
+        )
+    if task == "information_visibility":
+        events = lines(f'Message {msg} → recipients {json.dumps(people)}' for msg, people in d["events"])
+        return (
+            f'Everyone received message {d["initial"]} first. Later messages went only to the people listed.\n'
+            f'{events}\nWhich messages did person {d["person"]} receive?\n'
+            "Give an array of message IDs in delivery order, including the first message."
+        )
+    if task == "novel_instruction_set":
+        codes = "\n".join(f"{key} n → {instruction(op, 'n')}." for key, op in d["instructions"].items())
+        program = lines(f"{key} {y}" for key, y in d["program"])
+        return (
+            f'A calculator starts at {d["initial"]}. Each instruction applies an operation to the\n'
+            f"current value using the number after the letter.\n{codes}\n"
+            f"Run these instructions in order.\n{program}\nGive the final integer."
+        )
+    if task == "few_shot_rule_transfer":
+        pairs = ", ".join(f"{x} → {y}" for x, y in d["examples"])
+        return (
+            f'Replace each letter in "{d["query"]}" using this key.\n{pairs}\n'
+            "Replace each original letter exactly once. Keep the letters in their original order.\n"
+            "Give the resulting string."
+        )
+    raise ValueError(task)
+
+
 def prompt(task, case):
-    lines = [case["rule"]] + [
-        f"{k} = {json.dumps(v)}" for k, v in case["input"].items()
-    ]
-    return "\n".join(lines + ['Return only a JSON object with one key "answer".'])
+    problem = _problem(task, case["input"])
+    if task in ("sampling_without_replacement", "bayesian_update"):
+        problem += '\nGive the probability as a fraction in lowest terms, written as a string like "2/3".'
+    return problem + '\nReturn only a JSON object with one key, "answer".'
 
 
 def reference(task, case):

@@ -22,49 +22,101 @@ DESCRIPTIONS = {
 }
 TASK_NAMES = tuple(DESCRIPTIONS)
 RULES = {
-    "transaction_rollback": """Start with the given X and Y. BEGIN saves a snapshot.
-COMMIT discards the latest snapshot, keeping current values.
-ROLLBACK restores and removes the latest snapshot, undoing nested commits too.
-Execute in order. Return integer keys X and Y with their final values.""",
-    "late_arriving_events": """Start at balance 100. Rows in receipt order are [effective minute, operator, operand].
-Apply arithmetic in ascending effective minute, breaking ties by receipt order.
-Return the integer under "balance".""",
-    "duplicate_event_delivery": """Start at balance 0. Rows are [event ID, signed amount].
-Apply only the first occurrence of each ID, even if later amounts differ.
-Return integer "balance" and "ignored" listing skipped row numbers in order (1-based).""",
-    "concurrent_interleaving": """Shared X starts at 1. Each [multiplier, offset] describes a separate thread.
-Each thread first reads X into its own local t, then writes X = multiplier*t + offset.
-Read and write are separate atomic steps. Any interleaving preserving each thread's order is legal.
-Return all distinct final X values sorted ascending under "values".""",
-    "insufficient_information": """Each pair [a,b] means a is older than b. Ages are distinct.
-Using only these facts and transitivity, which of the two queried people is older?
-Return their ID or "Unknown" if undetermined under "older".""",
-    "minimal_text_patch": """Replace standalone cat, Cat, CAT with dog, Dog, DOG respectively.
-Letters, digits and underscore are word characters. Hyphens are separators.
-Skip text in matching single or double quotes. Quotes never nest.
-Preserve every other character including spaces. Return the string under "text".""",
-    "conflicting_permissions": """Each user has a list of roles. Start each user at DENY.
-Rules are [required roles, decision, final]. Match if ALL required roles are present.
-Apply in order, replacing the decision on each match. Stop for that user on a final match.
-Return a mapping from every user ID to "ALLOW" or "DENY".""",
-    "optimal_errands": """Jobs are [ID, duration, reward, prerequisite IDs].
-Choose each job at most once. Include all prerequisites. Run sequentially within budget.
-Maximize total reward, breaking ties by lexicographically smallest sorted ID list
-(shorter prefix first). Return sorted IDs under "jobs" and total under "reward".""",
-    "spreadsheet_propagation": """Cells contain integers or live formulas. Recalculate after each edit.
-Each edit [cell, integer] replaces its contents. [cell, "freeze"] replaces its formula
-with its current numeric value. Return a mapping of the requested cells to final integers.""",
-    "ambiguous_reference": """Files are [ID, name, day, folder]. Each successive request replaces the previous
-filter entirely. Match all specified attributes. If other=true exclude ALL candidates
-from the immediately preceding step. No file is deleted.
-Return the final unique ID under "file", or "Clarify" if zero or multiple candidates remain.""",
-    "conditional_aggregation": """Orders are [ID, amount]. Payments are [order ID, status].
-Count an order once if it has at least one paid and no refunded payment.
-Ignore failed payments. Return integer keys "amount" (sum) and "count".""",
-    "invariant_preservation": """Transfer one unit between any two positions per operation.
-Keep all entries nonnegative integers. Make the array nondecreasing with the fewest
-operations, conserving its sum. Break ties by lexicographically smallest final array.
-Return "array" and the minimum integer "operations".""",
+    "transaction_rollback": """What are the final values of X and Y after these steps?
+For example, X += Y adds Y to X and X -= Y subtracts Y from X.
+BEGIN saves a copy of both values. COMMIT discards the most recent copy
+but keeps the current values. ROLLBACK restores and removes the most recent
+copy, undoing everything since that BEGIN, even changes committed inside it.
+
+Return the final integers under the keys "X" and "Y".""",
+
+    "late_arriving_events": """An account starts at 100. Its updates arrived out of order.
+Each row gives the effective minute, the operation and the amount.
+Apply the rows from earliest to latest minute. For ties, keep the listed order.
+Use + to add, - to subtract and * to multiply the running balance.
+
+Return the final integer under "balance".""",
+
+    "duplicate_event_delivery": """An account starts at zero. Each row gives an event ID and a signed amount.
+Add the amount the first time you see an ID. Ignore every later row with
+that ID, even if the amount has changed.
+
+Return the final integer under "balance" and an array of ignored row numbers
+under "ignored". Number rows from 1 and list them in the order you skipped them.""",
+
+    "concurrent_interleaving": """Several threads update a shared number X, initially 1.
+Each row describes one thread as [multiplier, offset]. Each thread acts once.
+First it reads X and saves its own copy. Later it writes
+(multiplier × saved copy) + offset to X, even if X has changed in the meantime.
+Each read or write happens in a single step. The steps can occur in any order
+as long as each thread reads before it writes.
+
+Which values can X have after all threads finish?
+Return a sorted array of distinct integers, smallest first, under "values".""",
+
+    "insufficient_information": """Who is older in the pair below? Everyone has a different age.
+Each fact lists the older person first and the younger person second.
+You can chain comparisons. Use only what follows from the facts.
+
+Return the older person's ID under "older". If either person could be older,
+use the string "Unknown".""",
+
+    "minimal_text_patch": """Edit the test string below. Change cat to dog, Cat to Dog and CAT to DOG.
+Only replace whole words. Letters, digits and underscores belong to a word.
+Hyphens separate words. Leave everything inside single or double quotes alone.
+Keep all punctuation, quotes and spaces exactly as they are, including any
+leading punctuation and repeated spaces.
+
+Return the edited line under "text". Escape double quotes as required by JSON.""",
+
+    "conflicting_permissions": """Decide whether each user can open a file. Start each user at DENY.
+Each rule lists [required roles, decision, final]. Check the rules in order.
+A rule matches only if the user has every required role. Each match replaces
+the current decision. If a matching rule has final set to true, stop for that user.
+
+Use each user ID as a key and "ALLOW" or "DENY" as its value.""",
+
+    "optimal_errands": """Which errands give the highest total reward within the time budget?
+Each row lists [ID, minutes, reward, prerequisite IDs]. Do one errand at a time,
+at most once each. Finish all prerequisites first and include their time and reward.
+An empty list means the errand has no prerequisites.
+
+Return the chosen IDs in alphabetical order under "jobs" and the total reward
+under "reward". For ties, compare the sorted lists from left to right and pick
+the first alphabetically. If one list is a prefix of the other, pick the shorter one.""",
+
+    "spreadsheet_propagation": """What will the requested spreadsheet cells contain after all the edits?
+A cell contains a number or a formula that updates when its inputs change.
+Apply the edits in order and recalculate after each one. An edit gives a cell ID
+and either a new number or "freeze". Freezing replaces the formula with its
+value at that moment. Later changes to its inputs no longer affect it.
+
+For each requested cell, return its ID as a key and its final integer as the value.""",
+
+    "ambiguous_reference": """Which file does the last request identify?
+Each file lists [ID, name, day, folder]. Start each request with the full file list.
+Match every name, day and folder specified in that request. If "other" is true,
+remove every file in the previous result from the new matches.
+Earlier filters do not carry over. An empty match excludes nothing on the next step.
+
+Return the final file ID under "file". If no file or more than one file matches,
+use the string "Clarify".""",
+
+    "conditional_aggregation": """How many orders were paid and never refunded, and what was their total value?
+Each order lists [ID, amount]. Each payment lists [order ID, status].
+Include an order once if it has a "paid" payment and no "refunded" payment,
+regardless of their order. Ignore "failed" payments.
+
+Return the number of qualifying orders under "count" and the sum of their
+order amounts under "amount". Both values must be integers.""",
+
+    "invariant_preservation": """Redistribute the items in these bins so that each bin holds at least
+as many items as the bin to its left. In one move, transfer one item from
+any nonempty bin to any other bin. Keep the bins in their original order.
+
+Use the fewest moves possible. If several arrangements tie, choose the one
+with the smaller count at the first position where they differ.
+Return the final counts under "array" and the number of moves under "operations".""",
 }
 
 
@@ -165,11 +217,36 @@ def make_case(task, index):
 
 def prompt(task, case):
     data = case["input"]
+    labels = {
+        "late_arriving_events": "Updates in arrival order",
+        "duplicate_event_delivery": "Events in arrival order",
+        "concurrent_interleaving": "Threads",
+        "invariant_preservation": "Initial bin counts",
+        "budget": "Minutes available",
+        "query": "Pair to compare",
+        "requested": "Requested cells",
+    }
+
+    def field(name, value):
+        label = labels.get(name, name.capitalize() if len(name) > 1 else name)
+        if name == "steps":
+            lines = [f"  {i}. {step}" for i, step in enumerate(value, 1)]
+        elif isinstance(value, dict):
+            lines = [f"  {k} = {json.dumps(v)}" for k, v in value.items()]
+        elif isinstance(value, list) and isinstance(value[0], (list, dict)):
+            lines = [f"  {json.dumps(row)}" for row in value]
+        else:
+            return f"{label}: {json.dumps(value)}"
+        return label + "\n" + "\n".join(lines)
+
     if isinstance(data, dict):
-        body = "\n".join(f"{key} = {json.dumps(value)}" for key, value in data.items())
+        body = "\n".join(field(k, v) for k, v in data.items())
+    elif isinstance(data, str):
+        body = data
     else:
-        body = json.dumps(data)
-    return f"{RULES[task]}\n{body}\nReturn only a JSON object."
+        body = field(task, data)
+    rules, answer = RULES[task].split("\n\n")
+    return f"{rules}\n\n{body}\n\nReply with a JSON object only.\n{answer}"
 
 
 def _outcomes(threads):
